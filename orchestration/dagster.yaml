@@ -1,0 +1,21 @@
+# Dagster instance settings (docs/orchestration.md, sections 7 and 11).
+# Dagster reads this file from the folder named in DAGSTER_HOME, so run with
+# DAGSTER_HOME=<repository>/orchestration (an absolute path).
+
+# Run history, event logs and schedule state live in SQLite files under
+# orchestration/history/. Fine for one node; no database service is needed.
+storage:
+  sqlite:
+    base_dir: history
+
+# One active pipeline run at a time on the shared VM: it has 8 GB of memory,
+# and the DuckDB file allows a single writer. Further runs wait in the queue.
+# The queue is applied by the Dagster daemon, which `dagster dev` starts.
+run_coordinator:
+  module: dagster.core.run_coordinator
+  class: QueuedRunCoordinator
+  config:
+    max_concurrent_runs: 1
+
+telemetry:
+  enabled: false
