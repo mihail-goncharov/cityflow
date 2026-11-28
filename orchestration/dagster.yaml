@@ -2,11 +2,10 @@
 # Dagster reads this file from the folder named in DAGSTER_HOME, so run with
 # DAGSTER_HOME=<repository>/orchestration (an absolute path).
 
-# Run history, event logs and schedule state live in SQLite files under
-# orchestration/history/. Fine for one node; no database service is needed.
-storage:
-  sqlite:
-    base_dir: history
+# Storage is not configured on purpose. Dagster's default is SQLite files under
+# $DAGSTER_HOME (history/, storage/, schedules/), which is what a single node
+# needs. A `base_dir` here would be resolved against the folder dagster is run
+# from, not DAGSTER_HOME, and would put the files outside orchestration/.
 
 # One active pipeline run at a time on the shared VM: it has 8 GB of memory,
 # and the DuckDB file allows a single writer. Further runs wait in the queue.
