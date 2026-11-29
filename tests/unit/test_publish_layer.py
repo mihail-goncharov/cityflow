@@ -13,7 +13,7 @@ from cityflow.transform.layers import (
     build_layer_key,
     build_layer_manifest_key,
 )
-from cityflow.transform.publish import publish_layer
+from cityflow.transform.publish import mark_layer_pending, publish_layer
 
 MONTH = "2025-01"
 RAW_KEY = "raw/nyc_tlc/yellow_taxi/year=2025/month=01/yellow_tripdata_2025-01.parquet"
@@ -207,3 +207,85 @@ def test_layers_do_not_overwrite_each_other(
     assert adapter.read_bytes(build_layer_key("silver", MONTH)) == b"silver rows"
     assert stored_manifest(adapter, "bronze").sha256 == sha256(b"bronze rows")
     assert stored_manifest(adapter, "silver").sha256 == sha256(b"silver rows")
+
+
+def test_stale_objects_are_removed_before_the_manifest_is_published(
+    adapter: S3StorageAdapter, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale_key = f"{build_layer_folder('silver', MONTH)}/part-0.parquet"
+    adapter.write_bytes(stale_key, b"old run")
+    seen: list[str] = []
+    original_delete = adapter.delete_object
+
+    def delete_and_look(key: str) -> None:
+        seen.append(stored_manifest(adapter).publication_status)
+        original_delete(key)
+
+    monkeypatch.setattr(adapter, "delete_object", delete_and_look)
+
+    publish(adapter, tmp_path, b"rows")
+
+    assert seen == ["pending"]
+    assert adapter.read_bytes(stale_key) is None
+    assert stored_manifest(adapter).publication_status == "published"
+
+
+def test_cleanup_failure_leaves_the_manifest_pending_and_a_rerun_completes(
+    adapter: S3StorageAdapter, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish(adapter, tmp_path, b"first run")
+    stale_key = f"{build_layer_folder('silver', MONTH)}/part-0.parquet"
+    adapter.write_bytes(stale_key, b"old run")
+
+    def failing_delete(key: str) -> None:
+        raise StorageError("boom")
+
+    monkeypatch.setattr(adapter, "delete_object", failing_delete)
+    with pytest.raises(StorageError):
+        publish(adapter, tmp_path, b"second run")
+    monkeypatch.undo()
+
+    assert stored_manifest(adapter).publication_status == "pending"
+    assert adapter.read_bytes(stale_key) == b"old run"
+
+    publish(adapter, tmp_path, b"second run")
+
+    assert stored_manifest(adapter).publication_status == "published"
+    assert adapter.read_bytes(stale_key) is None
+
+
+def test_mark_layer_pending_turns_a_published_manifest_pending(
+    adapter: S3StorageAdapter, tmp_path: Path
+) -> None:
+    publish(adapter, tmp_path, b"rows", row_count=4)
+    before = stored_manifest(adapter)
+
+    mark_layer_pending(storage=adapter, layer="silver", month=MONTH)
+
+    after = stored_manifest(adapter)
+    assert after.publication_status == "pending"
+    assert (after.sha256, after.row_count) == (before.sha256, before.row_count)
+    assert adapter.read_bytes(build_layer_key("silver", MONTH)) == b"rows"
+
+
+def test_mark_layer_pending_writes_nothing_without_a_manifest(
+    adapter: S3StorageAdapter,
+) -> None:
+    mark_layer_pending(storage=adapter, layer="silver", month=MONTH)
+
+    assert adapter.list_objects("") == []
+
+
+def test_mark_layer_pending_leaves_a_pending_manifest_as_it_is(
+    adapter: S3StorageAdapter, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish(adapter, tmp_path, b"rows")
+    mark_layer_pending(storage=adapter, layer="silver", month=MONTH)
+    pending = adapter.read_bytes(build_layer_manifest_key("silver", MONTH))
+    writes: list[str] = []
+    monkeypatch.setattr(adapter, "write_bytes", lambda key, data: writes.append(key))
+
+    mark_layer_pending(storage=adapter, layer="silver", month=MONTH)
+
+    assert writes == []
+    assert adapter.read_bytes(build_layer_manifest_key("silver", MONTH)) == pending

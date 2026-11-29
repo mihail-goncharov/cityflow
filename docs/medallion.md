@@ -353,10 +353,19 @@ First real run (2026-11-16), compared with the profiling baseline in
 
 - Output keys are deterministic and each layer holds one data object per month.
   Reprocessing the same source overwrites it; nothing is appended.
-- Before a run is reported successful, the folder is checked: any data object
-  that is not the expected one (for example from an older run) is removed.
-- The manifest is `pending` until all outputs are written and verified, so an
-  interrupted run is visible and is redone from scratch.
+- Each layer is published in this order: manifest `pending`, upload, verify
+  the stored bytes by SHA-256, remove stale objects from the folder (anything
+  that is not the expected data object, its manifest, or Silver's
+  `quality_summary.json`), then manifest `published`. A failed upload,
+  verification or delete leaves the manifest `pending`, so a published
+  manifest never sits next to leftover files from an older run.
+- Silver's `published` manifest means the whole month is done. A run first
+  sets an existing Silver manifest back to `pending`, then writes Bronze,
+  Quarantine, `quality_summary.json` and Silver, in that order. If any step
+  fails, Silver stays `pending`: readers never see a new summary or new
+  Bronze/Quarantine next to old Silver that is still marked complete.
+- An interrupted run is visible as a `pending` manifest and is redone from
+  scratch by the next run.
 - Running twice on the same source gives the same rows and the same counts.
 
 
