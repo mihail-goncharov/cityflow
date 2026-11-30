@@ -49,7 +49,7 @@ extend-select = ["S"]
 
 [tool.mypy]
 python_version = "3.13"
-files = ["src/cityflow"]
+files = ["src/cityflow", "orchestration"]
 check_untyped_defs = true
 warn_return_any = true
 warn_unused_ignores = true
