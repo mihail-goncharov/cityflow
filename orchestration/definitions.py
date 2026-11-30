@@ -1,5 +1,13 @@
 """Dagster code location for CityFlow."""
 
-from dagster import Definitions
+from dagster import Definitions, EnvVar
 
-defs = Definitions()
+from orchestration.resources import S3StorageResource
+
+defs = Definitions(
+    resources={
+        # The bucket name is read from S3_BUCKET when a run starts, so it is
+        # not stored in the code. The keys are read by create_s3_client.
+        "storage": S3StorageResource(bucket=EnvVar("S3_BUCKET")),
+    },
+)
