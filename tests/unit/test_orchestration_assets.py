@@ -4,7 +4,13 @@ import pytest
 from dagster import materialize
 
 from orchestration import assets
-from orchestration.assets import raw_trips
+from orchestration.assets import (
+    BRONZE_KEY,
+    QUARANTINE_KEY,
+    SILVER_KEY,
+    medallion_layers,
+    raw_trips,
+)
 from orchestration.resources import S3StorageResource
 
 
@@ -72,5 +78,80 @@ def test_raw_trips_fails_the_run_when_ingestion_fails(storage, monkeypatch):
         resources={"storage": storage},
         raise_on_error=False,
     )
+
+    assert not result.success
+
+
+SUMMARY = {
+    "source_month": "2025-01",
+    "input_rows": 10,
+    "accepted_rows": 7,
+    "rejected_rows": 3,
+}
+
+
+@pytest.fixture
+def transform_calls(monkeypatch) -> list[dict]:
+    """Replace transform_month, which has its own tests, and record each call."""
+    calls: list[dict] = []
+
+    def fake_transform_month(storage, month, work_dir):
+        calls.append({"month": month, "bucket": storage.bucket, "work_dir": work_dir})
+        assert work_dir.is_dir()
+        return SUMMARY
+
+    monkeypatch.setattr(assets, "transform_month", fake_transform_month)
+    return calls
+
+
+def materialize_layers(storage, partition_key="2025-01-01", **kwargs):
+    return materialize(
+        [medallion_layers],
+        partition_key=partition_key,
+        resources={"storage": storage},
+        **kwargs,
+    )
+
+
+def test_medallion_layers_transforms_the_month_of_its_partition_once(
+    storage, transform_calls
+):
+    result = materialize_layers(storage, partition_key="2025-03-01")
+
+    assert result.success
+    assert len(transform_calls) == 1
+    assert transform_calls[0]["month"] == "2025-03"
+    assert transform_calls[0]["bucket"] == "cityflow-test"
+
+
+def test_medallion_layers_removes_its_work_folder(storage, transform_calls):
+    materialize_layers(storage)
+
+    assert not transform_calls[0]["work_dir"].exists()
+
+
+@pytest.mark.parametrize(
+    ("asset_key", "row_count"),
+    [(BRONZE_KEY, 10), (SILVER_KEY, 7), (QUARANTINE_KEY, 3)],
+)
+def test_each_layer_reports_its_own_row_count(
+    storage, transform_calls, asset_key, row_count
+):
+    result = materialize_layers(storage)
+
+    materializations = {
+        m.asset_key: m for m in result.asset_materializations_for_node("medallion_layers")
+    }
+    assert materializations[asset_key].metadata["row_count"].value == row_count
+    assert materializations[asset_key].metadata["month"].value == "2025-01"
+
+
+def test_medallion_layers_fails_the_run_when_the_transform_fails(storage, monkeypatch):
+    def failing_transform_month(storage, month, work_dir):
+        raise RuntimeError("Raw file is not published")
+
+    monkeypatch.setattr(assets, "transform_month", failing_transform_month)
+
+    result = materialize_layers(storage, raise_on_error=False)
 
     assert not result.success

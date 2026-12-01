@@ -1,14 +1,29 @@
 """Dagster assets: each one wraps a CityFlow pipeline stage for one month."""
 
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
-from dagster import AssetExecutionContext, MaterializeResult, asset
+from dagster import (
+    AssetExecutionContext,
+    AssetKey,
+    AssetSpec,
+    MaterializeResult,
+    asset,
+    multi_asset,
+)
 
 from cityflow.ingestion.pipeline import ingest_month
+from cityflow.transform.pipeline import transform_month
 from orchestration.partitions import month_from_partition_key, monthly_partitions
 from orchestration.resources import S3StorageResource
+
+# Layer / dataset, the same names as the dbt source silver.yellow_trips
+# (dbt/models/staging/_sources.yml), so Gold can depend on Silver by key.
+BRONZE_KEY = AssetKey(["bronze", "yellow_trips"])
+SILVER_KEY = AssetKey(["silver", "yellow_trips"])
+QUARANTINE_KEY = AssetKey(["quarantine", "yellow_trips"])
 
 
 @asset(partitions_def=monthly_partitions)
@@ -31,3 +46,52 @@ def raw_trips(
 
     context.log.info("Raw data for %s: %s", month, outcome)
     return MaterializeResult(metadata={"month": month, "outcome": outcome})
+
+
+@multi_asset(
+    specs=[
+        AssetSpec(BRONZE_KEY, deps=[raw_trips]),
+        AssetSpec(SILVER_KEY, deps=[raw_trips]),
+        AssetSpec(QUARANTINE_KEY, deps=[raw_trips]),
+    ],
+    partitions_def=monthly_partitions,
+)
+def medallion_layers(
+    context: AssetExecutionContext, storage: S3StorageResource
+) -> Iterator[MaterializeResult]:
+    """Bronze, Silver and Quarantine for one month, built from the Raw file.
+
+    One call to transform_month builds all three layers, because Silver and
+    Quarantine are the two halves of Bronze split by the quality rules: three
+    separate assets would transform the month three times. The layers are
+    published with Silver last, so a published Silver manifest means the whole
+    month is done (docs/medallion.md). transform_month fails before uploading
+    anything if input_rows != accepted_rows + rejected_rows.
+
+    Each layer reports its own row count from the quality summary.
+    """
+    month = month_from_partition_key(context.partition_key)
+    adapter = storage.get_adapter()
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        summary = transform_month(storage=adapter, month=month, work_dir=Path(temp_dir))
+
+    context.log.info(
+        "Layers for %s: %s input, %s accepted, %s rejected",
+        month,
+        summary["input_rows"],
+        summary["accepted_rows"],
+        summary["rejected_rows"],
+    )
+    yield MaterializeResult(
+        asset_key=BRONZE_KEY,
+        metadata={"month": month, "row_count": summary["input_rows"]},
+    )
+    yield MaterializeResult(
+        asset_key=SILVER_KEY,
+        metadata={"month": month, "row_count": summary["accepted_rows"]},
+    )
+    yield MaterializeResult(
+        asset_key=QUARANTINE_KEY,
+        metadata={"month": month, "row_count": summary["rejected_rows"]},
+    )
