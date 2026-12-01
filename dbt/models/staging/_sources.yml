@@ -21,8 +21,11 @@ sources:
         config:
           # A source cannot call a project macro, so the path list is built here
           # with a Jinja loop. Only var() and env_var() are available in this file.
+          # The default only lets `dbt parse` run without the variable (Dagster
+          # reads the parsed project to draw its asset graph). A build without
+          # it fails with "No files found" on a path that names the variable.
           external_location: >-
-            read_parquet([{% for month in var('source_months') %}'{{ env_var('CITYFLOW_SILVER_ROOT').rstrip('/') }}/year={{ month[:4] }}/month={{ month[5:] }}/yellow_tripdata.parquet'{{ ', ' if not loop.last }}{% endfor %}])
+            read_parquet([{% for month in var('source_months') %}'{{ env_var('CITYFLOW_SILVER_ROOT', 'CITYFLOW_SILVER_ROOT_is_not_set').rstrip('/') }}/year={{ month[:4] }}/month={{ month[5:] }}/yellow_tripdata.parquet'{{ ', ' if not loop.last }}{% endfor %}])
         columns:
           - name: source_row_id
             description: Zero-based row position in the Raw file. With source_month, the key of a trip.

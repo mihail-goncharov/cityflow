@@ -56,13 +56,20 @@ from environment variables or dbt variables:
 | Setting | Where | Default | Meaning |
 |---|---|---|---|
 | `source_months` | dbt var | `["2025-01"]` | Months of Silver to read (`YYYY-MM`). |
-| `CITYFLOW_SILVER_ROOT` | env var | none, required | Folder that holds `year=<YYYY>/month=<MM>/yellow_tripdata.parquet`: a local folder (fixtures, staged files) or `s3://<bucket>/silver/nyc_tlc/yellow_taxi`. |
+| `CITYFLOW_SILVER_ROOT` | env var | none, required to build (see below) | Folder that holds `year=<YYYY>/month=<MM>/yellow_tripdata.parquet`: a local folder (fixtures, staged files) or `s3://<bucket>/silver/nyc_tlc/yellow_taxi`. |
 | `CITYFLOW_DUCKDB_PATH` | env var | `dbt/cityflow.duckdb` | The DuckDB file that holds the built tables. A relative path is relative to the directory dbt is run from (the repository root). |
 | `S3_ENDPOINT_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | env vars | none | The same variables as ingestion, only needed to read from RustFS. |
 
 - `dbt/profiles.yml` is committed. It contains no secrets, only
   `env_var(...)` calls.
 - Credentials are never written to the dbt project, logs or `target/`.
+- `CITYFLOW_SILVER_ROOT` has a placeholder default,
+  `CITYFLOW_SILVER_ROOT_is_not_set`, only so that `dbt parse` works without it:
+  Dagster parses the project to draw its asset graph
+  ([`orchestration.md`](orchestration.md)), and parsing never reads Silver. A
+  build without the variable still fails, with `No files found that match the
+  pattern "CITYFLOW_SILVER_ROOT_is_not_set/..."`, so the missing variable is
+  named in the error.
 
 The Silver path for a month is built from the root, in the same layout as
 `medallion.md` section 2:
@@ -310,7 +317,7 @@ about 40 seconds because it runs `dbt build` four times.
 | Message | Cause |
 |---|---|
 | `Invalid value for '--profiles-dir': Path '...\.dbt' does not exist` | `--project-dir dbt --profiles-dir dbt` is missing |
-| `Env var required but not provided: 'CITYFLOW_SILVER_ROOT'` | the variable is not set in this terminal |
+| `IO Error: No files found that match the pattern "CITYFLOW_SILVER_ROOT_is_not_set/..."` | `CITYFLOW_SILVER_ROOT` is not set in this terminal |
 | `Env var required but not provided: 'S3_ACCESS_KEY'` | `--target rustfs` without `--env-file .env` |
 | `IO Error: Could not connect to server error for HTTP HEAD to 'http://127.0.0.1:9000/...'` | the SSH tunnel is not open |
 | `HTTP 400 Bad Request`, `InvalidBucketName: The specified bucket is not valid` | `<bucket>` in `CITYFLOW_SILVER_ROOT` was not replaced with the value of `S3_BUCKET`. The hint about the S3 region in the same message is misleading: the region is fine. |
