@@ -1,8 +1,10 @@
 """Dagster code location for CityFlow."""
 
 from dagster import Definitions, EnvVar
+from dagster_dbt import DbtCliResource
 
 from orchestration.assets import medallion_layers, raw_trips
+from orchestration.dbt_project import dbt_project
 from orchestration.resources import S3StorageResource
 
 defs = Definitions(
@@ -11,5 +13,7 @@ defs = Definitions(
         # The bucket name is read from S3_BUCKET when a run starts, so it is
         # not stored in the code. The keys are read by create_s3_client.
         "storage": S3StorageResource(bucket=EnvVar("S3_BUCKET")),
+        # Runs the dbt CLI on the project in dbt/, the same as running dbt by hand.
+        "dbt": DbtCliResource(project_dir=dbt_project),
     },
 )
