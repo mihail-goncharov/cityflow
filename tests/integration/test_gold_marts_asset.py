@@ -79,3 +79,28 @@ def test_gold_marts_fails_without_published_silver(gold_env, monkeypatch):
         materialize([gold_marts], resources=gold_env["resources"])
 
     assert not gold_env["database"].exists()
+
+
+def test_gold_marts_uses_the_default_database_when_none_is_set(
+    gold_env, tmp_path, monkeypatch
+):
+    """Without CITYFLOW_DUCKDB_PATH, the marts go to the default file.
+
+    The default must be absolute: dbt runs from inside dbt/, so the relative
+    default in profiles.yml would point to dbt/dbt/cityflow.duckdb.
+    """
+    default_database = tmp_path / "default" / "cityflow.duckdb"
+    default_database.parent.mkdir()
+    monkeypatch.delenv("CITYFLOW_DUCKDB_PATH")
+    monkeypatch.setattr(assets, "DEFAULT_DUCKDB_PATH", default_database)
+    monkeypatch.setattr(assets, "published_silver_months", lambda storage: [FIXTURE_MONTH])
+
+    result = materialize([gold_marts], resources=gold_env["resources"])
+
+    assert result.success
+    assert count_rows(default_database, "mart_daily_trips") == 2
+
+
+def test_default_database_is_the_absolute_path_a_manual_build_uses():
+    assert assets.DEFAULT_DUCKDB_PATH.is_absolute()
+    assert assets.DEFAULT_DUCKDB_PATH == Path(__file__).resolve().parents[2] / "dbt" / "cityflow.duckdb"

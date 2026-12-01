@@ -21,7 +21,7 @@ from dagster_dbt import DbtCliResource, dbt_assets
 
 from cityflow.ingestion.pipeline import ingest_month
 from cityflow.transform.pipeline import transform_month
-from orchestration.dbt_project import dbt_project
+from orchestration.dbt_project import DBT_PROJECT_DIR, dbt_project
 from orchestration.gold import published_silver_months
 from orchestration.partitions import month_from_partition_key, monthly_partitions
 from orchestration.resources import S3StorageResource
@@ -31,6 +31,10 @@ from orchestration.resources import S3StorageResource
 BRONZE_KEY = AssetKey(["bronze", "yellow_trips"])
 SILVER_KEY = AssetKey(["silver", "yellow_trips"])
 QUARANTINE_KEY = AssetKey(["quarantine", "yellow_trips"])
+
+# The DuckDB file the Gold marts are built into, the same file a manual
+# `dbt build` from the repository root uses (docs/gold.md, section 2).
+DEFAULT_DUCKDB_PATH = DBT_PROJECT_DIR / "cityflow.duckdb"
 
 
 @asset(partitions_def=monthly_partitions)
@@ -127,7 +131,16 @@ def gold_marts(
     # this process's environment, and each Dagster run is its own process, so
     # setting it here affects only this run.
     os.environ["CITYFLOW_SILVER_ROOT"] = storage.silver_root()
-    context.log.info("Building Gold from Silver months %s", ", ".join(months))
+    # profiles.yml defaults to the relative path dbt/cityflow.duckdb, meant for
+    # dbt run from the repository root. The dbt CLI resource runs dbt from
+    # inside dbt/, where that path would be dbt/dbt/. Use the same file as an
+    # absolute path, unless the operator chose another one.
+    os.environ.setdefault("CITYFLOW_DUCKDB_PATH", str(DEFAULT_DUCKDB_PATH))
+    context.log.info(
+        "Building Gold from Silver months %s into %s",
+        ", ".join(months),
+        os.environ["CITYFLOW_DUCKDB_PATH"],
+    )
 
     yield from dbt.cli(
         ["build", "--vars", json.dumps({"source_months": months})],
