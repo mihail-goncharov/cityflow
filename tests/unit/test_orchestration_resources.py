@@ -12,3 +12,9 @@ def test_storage_resource_builds_an_adapter_for_its_bucket(monkeypatch):
 
     assert isinstance(adapter, S3StorageAdapter)
     assert adapter.bucket == "cityflow-test"
+
+
+def test_silver_root_is_the_bucket_silver_folder():
+    resource = S3StorageResource(bucket="cityflow-test")
+
+    assert resource.silver_root() == "s3://cityflow-test/silver/nyc_tlc/yellow_taxi"

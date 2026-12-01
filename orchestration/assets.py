@@ -1,21 +1,28 @@
-"""Dagster assets: each one wraps a CityFlow pipeline stage for one month."""
+"""Dagster assets: each one wraps a CityFlow pipeline stage."""
 
+import json
+import os
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 from dagster import (
     AssetExecutionContext,
     AssetKey,
     AssetSpec,
+    Failure,
     MaterializeResult,
     asset,
     multi_asset,
 )
+from dagster_dbt import DbtCliResource, dbt_assets
 
 from cityflow.ingestion.pipeline import ingest_month
 from cityflow.transform.pipeline import transform_month
+from orchestration.dbt_project import dbt_project
+from orchestration.gold import published_silver_months
 from orchestration.partitions import month_from_partition_key, monthly_partitions
 from orchestration.resources import S3StorageResource
 
@@ -95,3 +102,34 @@ def medallion_layers(
         asset_key=QUARANTINE_KEY,
         metadata={"month": month, "row_count": summary["rejected_rows"]},
     )
+
+
+@dbt_assets(manifest=dbt_project.manifest_path, project=dbt_project)
+def gold_marts(
+    context: AssetExecutionContext, dbt: DbtCliResource, storage: S3StorageResource
+) -> Iterator[Any]:
+    """The Gold marts, rebuilt by dbt from every month with published Silver.
+
+    Gold is not partitioned: every mart is a table replaced on each build from
+    all months in source_months (docs/gold.md, section 6). So the build reads
+    every month whose Silver manifest is published, which makes it
+    deterministic, and leaves out a month that is still pending
+    (docs/orchestration.md, section 4). dbt's tests run in the same build and
+    show up in Dagster as asset checks.
+    """
+    months = published_silver_months(storage.get_adapter())
+    if not months:
+        raise Failure(
+            "No month has published Silver yet; materialize medallion_layers first"
+        )
+
+    # dbt reads Silver from CITYFLOW_SILVER_ROOT. The dbt CLI gets a copy of
+    # this process's environment, and each Dagster run is its own process, so
+    # setting it here affects only this run.
+    os.environ["CITYFLOW_SILVER_ROOT"] = storage.silver_root()
+    context.log.info("Building Gold from Silver months %s", ", ".join(months))
+
+    yield from dbt.cli(
+        ["build", "--vars", json.dumps({"source_months": months})],
+        context=context,
+    ).stream()
