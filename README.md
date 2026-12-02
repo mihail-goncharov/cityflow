@@ -232,6 +232,25 @@ statements, branches, missing coverage and totals. HTML/XML reports are uploaded
 as the `coverage` artifact, retained for 14 days, including when tests fail.
 Configuration lives in `pyproject.toml` and `.forgejo/workflows/ci-cd.yml`.
 
+## dbt checks
+
+Forgejo CI and the GitHub mirror run full dbt builds against the synthetic
+Silver fixture and an empty Silver file. Each build loads the zone seed,
+builds every model and runs the dbt unit and data tests, including mart-to-Silver
+reconciliation. Failures block deployment in Forgejo.
+
+Run the same checks locally:
+
+```bash
+uv sync --locked --group ci
+bash infra/scripts/check-dbt.sh
+```
+
+The script uses temporary local data and DuckDB databases, so no RustFS,
+credentials or downloaded taxi data are needed. CI keeps the dbt manifests,
+run results, compiled SQL and logs as the `dbt` artifact for 14 days, including
+on failure. See [dbt CI checks](docs/ci-cd-setup.md#dbt-checks) for details.
+
 ## Shell script checks
 
 Forgejo CI runs ShellCheck on PRs and pushes to `main`, checking all
