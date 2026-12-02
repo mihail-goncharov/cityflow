@@ -179,8 +179,18 @@ orchestration epic (EPIC-06), which lists "Gold publication" as a step.
 
 ## 9. Commands
 
-*Added with the dbt project.* Setup, `dbt build` for fixtures and for January
-2025, and where the output appears.
+Run the same fixture builds and tests as CI from the repository root:
+
+```bash
+uv sync --locked --group ci
+bash infra/scripts/check-dbt.sh
+```
+
+This builds the complete project against both the nine-trip fixture and an
+empty Silver file, with separate temporary DuckDB databases. Unit and data
+tests must pass for both. Logs and dbt artifacts remain under `dbt/logs/ci/`
+and `dbt/target/ci/`; the temporary data and databases are removed on exit.
+See [dbt CI checks](ci-cd-setup.md#dbt-checks) for the workflow details.
 
 
 ## 10. Example queries

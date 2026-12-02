@@ -47,7 +47,8 @@ checks, ShellCheck, Gitleaks and Docker Compose configuration validation.
 Python quality gates become mandatory once `pyproject.toml` is present (with
 Ruff, mypy, pip-audit, pytest and pytest-cov declared as project development
 dependencies).
-A missing `uv.lock` fails CI.
+A missing `uv.lock` fails CI. Full dbt fixture builds and tests run after the
+Python quality gates; their failures also block deployment.
 
 Before installing dependencies, CI runs `uv lock --check` to verify that
 `uv.lock` matches `pyproject.toml`. Installation uses `uv sync --locked`, and
@@ -77,6 +78,7 @@ bash infra/scripts/audit-dependencies.sh
 uv run --no-sync ruff check .
 uv run --no-sync mypy
 POLARS_FORCE_PKG=compat uv run --no-sync pytest -q
+POLARS_FORCE_PKG=compat bash infra/scripts/check-dbt.sh
 ```
 
 Pytest reads its coverage options from `pyproject.toml`: it measures statements
@@ -102,6 +104,43 @@ The workflow uses upload-artifact v3 for
 
 Until CD prerequisites below are complete, **leave ENABLE_DEPLOY unset**.
 The deploy job then skips and no SSH secret is required.
+
+## dbt checks
+
+Both `.forgejo/workflows/ci-cd.yml` and the GitHub mirror's
+`.github/workflows/ci.yml` run `bash infra/scripts/check-dbt.sh` after the Python
+quality gates. The script uses the installed, locked `dbt-core` and `dbt-duckdb`
+dependencies via `uv run --no-sync`. The workflow sets `POLARS_FORCE_PKG=compat`
+for the fixture generator, just as it does for pytest.
+
+For each of the `trips` and `empty` variants, the script generates Silver
+Parquet through `cityflow.gold.fixture` and runs a full
+[`dbt build`](https://docs.getdbt.com/reference/commands/build) with partial
+parsing disabled. This parses and compiles the project, loads the committed
+taxi-zone seed, builds all models, and runs the YAML unit tests and all data
+tests (keys, nulls, relationships and reconciliation with Silver). A failed
+fixture generation, model or test fails the CI job and blocks Forgejo deploy.
+
+Each variant uses a fresh temporary DuckDB database and fixture directory.
+The script explicitly selects the committed `dbt/profiles.yml` profile's `dev`
+target, overrides `CITYFLOW_SILVER_ROOT` and `CITYFLOW_DUCKDB_PATH`, and fixes
+`source_months` to the fixture's January 2025. It disables dbt anonymous usage
+statistics. After dependencies are installed, the checks need no network,
+RustFS, credentials or real taxi data. Temporary fixtures and databases are
+removed on exit, including on failure.
+
+Run locally after `uv sync --locked --group ci`:
+
+```bash
+bash infra/scripts/check-dbt.sh
+```
+
+Diagnostics remain in `dbt/target/ci/<variant>/` (manifest, run results and
+compiled SQL) and `dbt/logs/ci/<variant>/` (dbt logs), both ignored by Git.
+An `always()` upload step retains these directories as the `dbt` artifact for
+14 days, including after failures. If the build never starts, there may be no
+reports to upload. The check covers synthetic data and empty input; it does
+not validate production data or storage connectivity.
 
 ## Shell script checks with ShellCheck
 
