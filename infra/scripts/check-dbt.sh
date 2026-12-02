@@ -8,6 +8,32 @@ dbt_check_dir=$(mktemp -d)
 trap 'rm -rf "$dbt_check_dir"' EXIT
 
 export DBT_SEND_ANONYMOUS_USAGE_STATS=false
+# Include a Python traceback if a native dependency terminates with SIGILL.
+export PYTHONFAULTHANDLER=1
+
+echo 'Checking DuckDB native runtime before building the dbt project.'
+uv run --no-sync python -u - <<'PY'
+import platform
+from importlib.metadata import version
+from pathlib import Path
+
+print(f"Python {platform.python_version()} on {platform.system()} {platform.machine()}")
+print(f"DuckDB package: {version('duckdb')}")
+cpuinfo = Path('/proc/cpuinfo')
+if cpuinfo.is_file():
+    for line in cpuinfo.read_text().splitlines():
+        if line.startswith(('model name', 'flags', 'Features')):
+            print(line)
+        if not line:
+            break
+
+print('Importing DuckDB...')
+import duckdb
+
+print('Running DuckDB SELECT 1...')
+with duckdb.connect(':memory:') as connection:
+    print(f"DuckDB native runtime OK: {connection.execute('select 1').fetchone()}")
+PY
 
 for variant in trips empty; do
   echo "Checking dbt with the $variant Silver fixture."

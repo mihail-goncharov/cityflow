@@ -142,6 +142,27 @@ An `always()` upload step retains these directories as the `dbt` artifact for
 reports to upload. The check covers synthetic data and empty input; it does
 not validate production data or storage connectivity.
 
+### Native runtime crashes (exit 132)
+
+Exit 132 usually indicates `SIGILL` (an illegal CPU instruction). If the
+fixture succeeds but dbt stops before `Registered adapter: duckdb`, a native
+dependency may require CPU instructions that the runner VM does not expose.
+`POLARS_FORCE_PKG=compat` only selects the Polars runtime; it does not change
+DuckDB's binary. The script prints the CPU model/flags and DuckDB version,
+then imports DuckDB and executes `SELECT 1` before building any models.
+Python's fault handler is enabled for both this probe and dbt to identify
+where a native crash occurs. Probe failures still fail CI.
+
+Check VM 111's CPU configuration in Proxmox. `x86-64-v2` and
+`x86-64-v2-AES` do not expose AVX/AVX2. On a single host with those features,
+selecting CPU type `host` exposes the physical CPU's capabilities. Schedule
+a full shutdown and start of the runner VM to apply a CPU-type change, then
+rerun CI. For migration between different hosts, choose a CPU model supported
+by every destination instead. See the
+[Proxmox CPU type documentation](https://pve.proxmox.com/pve-docs/qm.1.html#_cpu_type).
+CPU passthrough cannot add instructions absent from the physical processor;
+if the probe still fails, use its traceback to investigate the failing binary.
+
 ## Shell script checks with ShellCheck
 
 The **Shell script checks (ShellCheck)** step runs before Gitleaks and Python
