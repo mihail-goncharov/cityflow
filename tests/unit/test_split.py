@@ -99,6 +99,7 @@ def test_money_problems_are_rejected_with_their_own_reasons() -> None:
             trip(total_amount=None),
             trip(total_amount=NAN),
             trip(tip_amount=float("inf")),
+            trip(total_amount=1e17),
             trip(congestion_surcharge=None),
         ]
     )
@@ -108,6 +109,7 @@ def test_money_problems_are_rejected_with_their_own_reasons() -> None:
         ["missing_total_amount"],
         ["non_finite_total_amount"],
         ["non_finite_money_amount"],
+        ["money_out_of_range"],
     ]
 
 

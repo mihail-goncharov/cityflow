@@ -13,7 +13,7 @@ from cityflow.ingestion.validate import check_contents_readable, check_schema
 from cityflow.storage.s3_adapter import S3StorageAdapter
 from cityflow.transform.bronze import to_bronze
 from cityflow.transform.layers import build_quality_summary_key
-from cityflow.transform.publish import publish_layer, remove_stale_objects
+from cityflow.transform.publish import mark_layer_pending, publish_layer
 from cityflow.transform.silver import to_silver
 from cityflow.transform.split import split_accepted_rejected
 from cityflow.transform.summary import build_quality_summary
@@ -133,10 +133,13 @@ def transform_month(
     Downloads and verifies the Raw file, writes Bronze, Silver and Quarantine
     locally, and builds the quality summary. The summary fails with
     CountMismatchError if the row counts do not add up, before anything is
-    uploaded. Then Bronze, Quarantine, the summary and Silver are published in
-    that order, and stale objects are removed after each layer. Silver is last,
-    so its published manifest means the whole month is done. Returns the
-    quality summary.
+    uploaded. Silver's published manifest means the whole month is done, so
+    on a rerun it is set back to ``pending`` before any output changes. Then
+    Bronze, Quarantine, the summary and Silver are written in that order;
+    each layer removes its stale objects before its manifest is published.
+    If any step fails, Silver stays pending and readers never see old and
+    new outputs of the month marked complete together. Returns the quality
+    summary.
     """
     raw_input = read_raw_input(storage, month, work_dir)
     layer_files = write_layer_files(raw_input, work_dir)
@@ -153,9 +156,7 @@ def transform_month(
         silver=silver,
         rejected=quarantine,
     )
-    storage.write_bytes(
-        build_quality_summary_key(raw_input.month), json.dumps(summary).encode()
-    )
+    mark_layer_pending(storage=storage, layer="silver", month=raw_input.month)
 
     publish_layer(
         storage=storage,
@@ -167,7 +168,6 @@ def transform_month(
         row_count=count_rows(bronze_path),
         work_dir=work_dir,
     )
-    remove_stale_objects(storage=storage, layer="bronze", month=raw_input.month)
 
     publish_layer(
         storage=storage,
@@ -179,7 +179,10 @@ def transform_month(
         row_count=count_rows(quarantine_path),
         work_dir=work_dir,
     )
-    remove_stale_objects(storage=storage, layer="quarantine", month=raw_input.month)
+
+    storage.write_bytes(
+        build_quality_summary_key(raw_input.month), json.dumps(summary).encode()
+    )
 
     publish_layer(
         storage=storage,
@@ -191,6 +194,5 @@ def transform_month(
         row_count=count_rows(silver_path),
         work_dir=work_dir,
     )
-    remove_stale_objects(storage=storage, layer="silver", month=raw_input.month)
 
     return summary
