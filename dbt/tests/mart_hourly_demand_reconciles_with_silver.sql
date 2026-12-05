@@ -3,6 +3,8 @@
 -- stg_silver_trips, so a mistake in staging cannot make both sides wrong in the
 -- same way. A row in the result is a month whose totals differ, or a month that
 -- exists on only one side. avg_fare_cents is not reconciled: it is rounded.
+-- This test reads two nodes, so Dagster is told which model it checks.
+{{ config(meta={'dagster': {'ref': {'name': 'mart_hourly_demand'}}}) }}
 {%- do check_source_months() %}
 
 with silver as (

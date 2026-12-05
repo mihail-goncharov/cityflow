@@ -4,6 +4,8 @@
 -- mistake in staging or in the zone join cannot make both sides wrong in the
 -- same way. A row in the result is a month whose totals differ, or a month that
 -- exists on only one side.
+-- This test reads two nodes, so Dagster is told which model it checks.
+{{ config(meta={'dagster': {'ref': {'name': 'mart_pickup_zone_daily'}}}) }}
 {%- do check_source_months() %}
 
 with silver as (

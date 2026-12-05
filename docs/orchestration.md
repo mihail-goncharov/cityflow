@@ -227,12 +227,13 @@ duration, failed rows of each test). Not yet: the `cityflow/month` tag, the
 `stage` on failure (a failure currently shows the exception and its traceback),
 and the mart row counts.
 
-**dbt tests that read two models.** `mart_hourly_demand_reconciles_with_silver`,
-`mart_pickup_zone_daily_reconciles_with_silver` and
-`int_trips_with_pickup_zone_keeps_trip_count` each read two models, so
-`dagster-dbt` cannot tell which asset they check. They still run and must pass,
-but appear as asset *observations* with a `WARNING`, not as asset checks. Naming
-the checked model in each test's dbt `meta` turns them into checks.
+**dbt tests that read two nodes.** `int_trips_with_pickup_zone_keeps_trip_count`
+and the three `*_reconciles_with_silver` tests each read two nodes (two models,
+or the Silver source and a mart), so `dagster-dbt` cannot infer which asset they
+check. Each one names its model in its config,
+`{{ config(meta={'dagster': {'ref': {'name': '<model>'}}}) }}`, which makes it an
+asset check on that model instead of an observation with a `WARNING`.
+`tests/unit/test_orchestration_dbt.py` checks all four.
 
 
 ## 9. Tests
