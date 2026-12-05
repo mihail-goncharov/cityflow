@@ -14,15 +14,17 @@ from dagster import (
     AssetSpec,
     Failure,
     MaterializeResult,
+    Output,
     asset,
     multi_asset,
 )
 from dagster_dbt import DbtCliResource, dbt_assets
+from dagster_dbt.errors import DagsterDbtCliRuntimeError
 
 from cityflow.ingestion.pipeline import ingest_month
 from cityflow.transform.pipeline import transform_month
 from orchestration.dbt_project import DBT_PROJECT_DIR, dbt_project
-from orchestration.gold import published_silver_months
+from orchestration.gold import MARTS, count_rows, published_silver_months
 from orchestration.partitions import month_from_partition_key, monthly_partitions
 from orchestration.resources import S3StorageResource
 from orchestration.run_metadata import tag_run_with_month
@@ -123,6 +125,9 @@ def gold_marts(
     deterministic, and leaves out a month that is still pending
     (docs/orchestration.md, section 4). dbt's tests run in the same build and
     show up in Dagster as asset checks.
+
+    Each model records the months it was built from, and each mart its row
+    count.
     """
     months = published_silver_months(storage.get_adapter())
     if not months:
@@ -145,7 +150,31 @@ def gold_marts(
         os.environ["CITYFLOW_DUCKDB_PATH"],
     )
 
-    yield from dbt.cli(
+    build = dbt.cli(
         ["build", "--vars", json.dumps({"source_months": months})],
         context=context,
-    ).stream()
+    )
+    # The marts' row counts can only be read once dbt has exited and released
+    # the DuckDB file, so their outputs are held back until then. Every other
+    # event is passed on as dbt reports it.
+    held_marts: list[Output[Any]] = []
+    try:
+        for event in build.stream():
+            if isinstance(event, Output):
+                event = event.with_metadata(
+                    {**event.metadata, "source_months": ", ".join(months)}
+                )
+                if event.output_name in MARTS:
+                    held_marts.append(event)
+                    continue
+            yield event
+    except DagsterDbtCliRuntimeError:
+        # A mart that was built is still reported, only without its count.
+        yield from held_marts
+        raise
+
+    row_counts = count_rows(Path(os.environ["CITYFLOW_DUCKDB_PATH"]), MARTS)
+    for event in held_marts:
+        yield event.with_metadata(
+            {**event.metadata, "dagster/row_count": row_counts[event.output_name]}
+        )

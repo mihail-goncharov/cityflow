@@ -16,6 +16,7 @@ from cityflow.gold.fixture import FIXTURE_MONTH, silver_root, write_silver_fixtu
 from orchestration import assets
 from orchestration.assets import gold_marts
 from orchestration.dbt_project import dbt_project
+from orchestration.gold import MARTS
 from orchestration.resources import S3StorageResource
 
 
@@ -79,6 +80,22 @@ def test_gold_marts_fails_without_published_silver(gold_env, monkeypatch):
         materialize([gold_marts], resources=gold_env["resources"])
 
     assert not gold_env["database"].exists()
+
+
+def test_each_mart_records_its_row_count_and_source_months(gold_env, monkeypatch):
+    monkeypatch.setattr(assets, "published_silver_months", lambda storage: [FIXTURE_MONTH])
+
+    result = materialize([gold_marts], resources=gold_env["resources"])
+
+    metadata = {
+        event.asset_key.to_user_string(): event.materialization.metadata
+        for event in result.get_asset_materialization_events()
+    }
+    for mart in MARTS:
+        assert metadata[mart]["dagster/row_count"].value == count_rows(
+            gold_env["database"], mart
+        )
+        assert metadata[mart]["source_months"].value == FIXTURE_MONTH
 
 
 def test_gold_marts_uses_the_default_database_when_none_is_set(

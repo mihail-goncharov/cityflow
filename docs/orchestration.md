@@ -223,10 +223,21 @@ counts of the three marts.
 
 **Implemented so far:** the partition key and the `cityflow/month` run tag
 (added by `raw_trips` and `medallion_layers`, in `orchestration/run_metadata.py`),
-`month` and `outcome` on `raw_trips`, `month` and `row_count` on each layer, and
-the dbt results on each model (status, duration, failed rows of each test). Not
-yet: the `stage` on failure (a failure currently shows the exception and its
-traceback), and the mart row counts.
+`month` and `outcome` on `raw_trips`, `month` and `row_count` on each layer,
+the dbt results on each model (status, duration, failed rows of each test), and
+`source_months` on each Gold model with `dagster/row_count` on the three marts.
+Not yet: the `stage` on failure (a failure currently shows the exception and its
+traceback).
+
+**Mart row counts.** `dagster-dbt` can fetch row counts itself
+(`fetch_row_counts()`), but it queries through a dbt adapter inside the Dagster
+process, which did not see the tables the dbt process had just built (every
+query failed with `Catalog Error ... does not exist`, and the counts were
+silently left out). So `gold_marts` holds back the three marts' outputs until
+`dbt build` has exited, then counts their rows with a read-only DuckDB
+connection (`orchestration.gold.count_rows`) and reports them as
+`dagster/row_count`. If the build fails, the marts that were built are still
+reported, without a count.
 
 **dbt tests that read two nodes.** `int_trips_with_pickup_zone_keeps_trip_count`
 and the three `*_reconciles_with_silver` tests each read two nodes (two models,
