@@ -221,11 +221,12 @@ in metadata, tags or logs.
 The Gold step records the list of months it built (`source_months`) and the row
 counts of the three marts.
 
-**Implemented so far:** the partition key, `month` and `outcome` on `raw_trips`,
-`month` and `row_count` on each layer, and the dbt results on each model (status,
-duration, failed rows of each test). Not yet: the `cityflow/month` tag, the
-`stage` on failure (a failure currently shows the exception and its traceback),
-and the mart row counts.
+**Implemented so far:** the partition key and the `cityflow/month` run tag
+(added by `raw_trips` and `medallion_layers`, in `orchestration/run_metadata.py`),
+`month` and `outcome` on `raw_trips`, `month` and `row_count` on each layer, and
+the dbt results on each model (status, duration, failed rows of each test). Not
+yet: the `stage` on failure (a failure currently shows the exception and its
+traceback), and the mart row counts.
 
 **dbt tests that read two nodes.** `int_trips_with_pickup_zone_keeps_trip_count`
 and the three `*_reconciles_with_silver` tests each read two nodes (two models,

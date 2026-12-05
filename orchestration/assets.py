@@ -25,6 +25,7 @@ from orchestration.dbt_project import DBT_PROJECT_DIR, dbt_project
 from orchestration.gold import published_silver_months
 from orchestration.partitions import month_from_partition_key, monthly_partitions
 from orchestration.resources import S3StorageResource
+from orchestration.run_metadata import tag_run_with_month
 
 # Layer / dataset, the same names as the dbt source silver.yellow_trips
 # (dbt/models/staging/_sources.yml), so Gold can depend on Silver by key.
@@ -50,6 +51,7 @@ def raw_trips(
     (docs/ingestion.md, section 7). Any error is raised as is and fails the run.
     """
     month = month_from_partition_key(context.partition_key)
+    tag_run_with_month(context, month)
     adapter = storage.get_adapter()
 
     with httpx.Client() as client, tempfile.TemporaryDirectory() as temp_dir:
@@ -82,6 +84,7 @@ def medallion_layers(
     Each layer reports its own row count from the quality summary.
     """
     month = month_from_partition_key(context.partition_key)
+    tag_run_with_month(context, month)
     adapter = storage.get_adapter()
 
     with tempfile.TemporaryDirectory() as temp_dir:

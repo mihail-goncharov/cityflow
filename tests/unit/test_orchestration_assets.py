@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from dagster import materialize
+from dagster import DagsterInstance, materialize
 
 from orchestration import assets
 from orchestration.assets import (
@@ -12,6 +12,7 @@ from orchestration.assets import (
     raw_trips,
 )
 from orchestration.resources import S3StorageResource
+from orchestration.run_metadata import MONTH_TAG
 
 
 @pytest.fixture
@@ -80,6 +81,19 @@ def test_raw_trips_fails_the_run_when_ingestion_fails(storage, monkeypatch):
     )
 
     assert not result.success
+
+
+def test_runs_are_tagged_with_their_month(storage, ingest_calls, transform_calls):
+    instance = DagsterInstance.ephemeral()
+
+    result = materialize(
+        [raw_trips, medallion_layers],
+        partition_key="2025-02-01",
+        resources={"storage": storage},
+        instance=instance,
+    )
+
+    assert instance.get_run_by_id(result.run_id).tags[MONTH_TAG] == "2025-02"
 
 
 SUMMARY = {
