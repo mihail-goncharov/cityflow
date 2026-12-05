@@ -1,8 +1,16 @@
 from pathlib import Path
 
+import httpx
+import polars as pl
 import pytest
 from dagster import DagsterInstance, materialize
 
+from cityflow.ingestion.download import DownloadError
+from cityflow.ingestion.publish import PublicationError
+from cityflow.ingestion.validate import ValidationError
+from cityflow.storage.s3_adapter import StorageError
+from cityflow.transform.pipeline import TransformInputError
+from cityflow.transform.summary import CountMismatchError
 from orchestration import assets
 from orchestration.assets import (
     BRONZE_KEY,
@@ -67,9 +75,28 @@ def test_raw_trips_records_the_outcome(storage, ingest_calls):
     assert materialization.metadata["outcome"].value == "published"
 
 
-def test_raw_trips_fails_the_run_when_ingestion_fails(storage, monkeypatch):
+def failure_metadata(result) -> dict:
+    """The metadata of the run's step failure, as plain values."""
+    [failure] = result.get_step_failure_events()
+    metadata = failure.step_failure_data.user_failure_data.metadata
+    return {name: value.value for name, value in metadata.items()}
+
+
+@pytest.mark.parametrize(
+    ("error", "stage"),
+    [
+        (DownloadError("TLC returned 404"), "download"),
+        (httpx.ConnectError("connection refused"), "download"),
+        (ValidationError("schema does not match"), "validate"),
+        (PublicationError("checksum conflict"), "publish"),
+        (StorageError("upload failed"), "publish"),
+    ],
+)
+def test_raw_trips_failure_names_the_stage_as_the_cli_does(
+    storage, monkeypatch, error, stage
+):
     def failing_ingest_month(month, client, storage, workdir):
-        raise RuntimeError("download failed")
+        raise error
 
     monkeypatch.setattr(assets, "ingest_month", failing_ingest_month)
 
@@ -81,6 +108,23 @@ def test_raw_trips_fails_the_run_when_ingestion_fails(storage, monkeypatch):
     )
 
     assert not result.success
+    metadata = failure_metadata(result)
+    assert metadata["stage"] == stage
+    assert metadata["month"] == "2025-01"
+    assert str(error) in metadata["reason"]
+
+
+def test_a_missing_s3_variable_fails_at_stage_config(storage, monkeypatch):
+    monkeypatch.delenv("S3_SECRET_KEY")
+
+    result = materialize(
+        [raw_trips],
+        partition_key="2025-01-01",
+        resources={"storage": storage},
+        raise_on_error=False,
+    )
+
+    assert failure_metadata(result)["stage"] == "config"
 
 
 def test_runs_are_tagged_with_their_month(storage, ingest_calls, transform_calls):
@@ -160,12 +204,28 @@ def test_each_layer_reports_its_own_row_count(
     assert materializations[asset_key].metadata["month"].value == "2025-01"
 
 
-def test_medallion_layers_fails_the_run_when_the_transform_fails(storage, monkeypatch):
+@pytest.mark.parametrize(
+    ("error", "stage"),
+    [
+        (TransformInputError("Raw file is not published"), "input"),
+        (ValidationError("Raw file breaks the contract"), "input"),
+        (pl.exceptions.ComputeError("cannot cast"), "transform"),
+        (CountMismatchError("10 != 7 + 2"), "transform"),
+        (PublicationError("Silver manifest is pending"), "publish"),
+        (StorageError("upload failed"), "storage"),
+    ],
+)
+def test_medallion_layers_failure_names_the_stage_as_the_cli_does(
+    storage, monkeypatch, error, stage
+):
     def failing_transform_month(storage, month, work_dir):
-        raise RuntimeError("Raw file is not published")
+        raise error
 
     monkeypatch.setattr(assets, "transform_month", failing_transform_month)
 
     result = materialize_layers(storage, raise_on_error=False)
 
     assert not result.success
+    metadata = failure_metadata(result)
+    assert metadata["stage"] == stage
+    assert metadata["month"] == "2025-01"

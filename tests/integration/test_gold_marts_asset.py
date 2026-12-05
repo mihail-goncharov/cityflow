@@ -76,9 +76,10 @@ def test_gold_marts_builds_the_marts_from_published_silver(gold_env, monkeypatch
 def test_gold_marts_fails_without_published_silver(gold_env, monkeypatch):
     monkeypatch.setattr(assets, "published_silver_months", lambda storage: [])
 
-    with pytest.raises(Failure, match="No month has published Silver yet"):
+    with pytest.raises(Failure, match="No month has published Silver yet") as failure:
         materialize([gold_marts], resources=gold_env["resources"])
 
+    assert failure.value.metadata["stage"].value == "input"
     assert not gold_env["database"].exists()
 
 
@@ -96,6 +97,18 @@ def test_each_mart_records_its_row_count_and_source_months(gold_env, monkeypatch
             gold_env["database"], mart
         )
         assert metadata[mart]["source_months"].value == FIXTURE_MONTH
+
+
+def test_a_failed_dbt_build_fails_at_stage_dbt(gold_env, monkeypatch):
+    # The fixture has no Silver for 2025-02, so dbt cannot read that month.
+    monkeypatch.setattr(
+        assets, "published_silver_months", lambda storage: [FIXTURE_MONTH, "2025-02"]
+    )
+
+    with pytest.raises(Failure) as failure:
+        materialize([gold_marts], resources=gold_env["resources"])
+
+    assert failure.value.metadata["stage"].value == "dbt"
 
 
 def test_gold_marts_uses_the_default_database_when_none_is_set(

@@ -3,8 +3,9 @@
 **Status:** partly implemented for EPIC-06. The asset graph from Raw to the Gold
 marts (sections 2 to 4), the monthly partitions and the one-run limit are in
 `orchestration/` and were run end to end against RustFS on 2026-12-01
-(section 10). Failure stages in run metadata (section 8) and the rerun and
-backfill tests (section 9) are still to do. Sections marked **(to verify)**
+(section 10). Run metadata (section 8) is in place: the month tag, the failed
+stage and the mart row counts. The rerun and backfill tests (section 9) are
+still to do. Sections marked **(to verify)**
 depend on Dagster behaviour that has not been checked yet.
 
 Dagster runs the existing stages for one month, or for several selected months,
@@ -209,25 +210,32 @@ Every run answers three questions without reading logs.
 
 | Question | Where it is recorded |
 |---|---|
-| Which month was requested? | The Dagster partition key, plus a tag `cityflow/month` = `YYYY-MM` on the run, so runs can be searched by month |
-| What happened? | `MaterializeResult` metadata on each asset: `outcome` (`published`, `skipped`, `recovered`), `row_count` per layer, `sha256` and `ingested_at` of the Raw file, duration |
-| Which stage failed? | Each asset catches its stage exceptions and raises a Dagster `Failure` whose metadata has `stage` (`config`, `download`, `validate`, `publish`, `input`, `transform`, `storage`) and the reason |
+| Which month was requested? | The Dagster partition key, plus a run tag `cityflow/month` = `YYYY-MM` added by `raw_trips` and `medallion_layers`, so runs can be filtered by month in the run list |
+| What happened? | Asset metadata: `month` and `outcome` (`published`, `skipped`, `recovered`) on `raw_trips`; `month` and `row_count` on each layer; `source_months` and `dagster/row_count` on the Gold models (row counts on the three marts); the result of each dbt test as an asset check |
+| Which stage failed? | The step fails with a Dagster `Failure` whose metadata has `stage`, `reason` and, for a monthly asset, `month`. The original exception and traceback stay attached as its cause |
 
-The stage names are the ones the two CLIs already log
+The helpers are in `orchestration/run_metadata.py`. Each asset wraps its call in
+`failed_stage(<table>, month)`, which maps the exception type to a stage:
+
+| Asset | Exception | `stage` |
+|---|---|---|
+| all | `KeyError` while building the storage adapter (an `S3_*` variable is missing) | `config` |
+| `raw_trips` | `DownloadError`, `httpx.HTTPError` | `download` |
+| `raw_trips` | `ValidationError` | `validate` |
+| `raw_trips` | `PublicationError`, `StorageError` | `publish` |
+| `medallion_layers` | `TransformInputError`, `ValidationError` | `input` |
+| `medallion_layers` | `polars` errors, `CountMismatchError` | `transform` |
+| `medallion_layers` | `PublicationError` | `publish` |
+| `medallion_layers` | `StorageError` | `storage` |
+| `gold_marts` | `StorageError` while listing the Silver manifests | `storage` |
+| `gold_marts` | no month has published Silver | `input` |
+| `gold_marts` | the dbt build failed (a model or a test) | `dbt` |
+
+The Raw and layer stages are exactly the ones the two CLIs log
 ([`ingestion.md`](ingestion.md), section 5; `cityflow.transform.__main__`), so a
 failure reads the same in Dagster and in a terminal. Credentials are never put
-in metadata, tags or logs.
-
-The Gold step records the list of months it built (`source_months`) and the row
-counts of the three marts.
-
-**Implemented so far:** the partition key and the `cityflow/month` run tag
-(added by `raw_trips` and `medallion_layers`, in `orchestration/run_metadata.py`),
-`month` and `outcome` on `raw_trips`, `month` and `row_count` on each layer,
-the dbt results on each model (status, duration, failed rows of each test), and
-`source_months` on each Gold model with `dagster/row_count` on the three marts.
-Not yet: the `stage` on failure (a failure currently shows the exception and its
-traceback).
+in metadata, tags or logs: the S3 keys are read only by `create_s3_client` and
+appear in no error message.
 
 **Mart row counts.** `dagster-dbt` can fetch row counts itself
 (`fetch_row_counts()`), but it queries through a dbt adapter inside the Dagster
@@ -262,7 +270,7 @@ Dagster's `materialize(...)` and an explicit partition key.
 | Failed run, then retry | Make `gold_marts` fail once, assert the marts hold the previous values, retry, assert the complete result with no duplicate keys |
 | Two-month backfill | Run `2025-01` and `2025-02`; both outputs exist and are separate, and a third published month's objects are byte-identical before and after |
 | Concurrency limit | The configured value is 1 (read from `dagster.yaml`); a queued-coordinator test, if Dagster's test utilities allow it (to verify) |
-| Metadata | A successful run has `cityflow/month` and `outcome`; a failed run's `Failure` carries `stage` |
+| Metadata (done) | A run has the `cityflow/month` tag; a failed run's `Failure` carries `stage` for every stage of every asset; each mart has `dagster/row_count` and `source_months` (`tests/unit/test_orchestration_assets.py`, `tests/integration/test_gold_marts_asset.py`) |
 
 The synthetic datasets are kept small (tens of rows, see
 `cityflow.gold.fixture` for the existing pattern), so the whole set runs in the
@@ -369,7 +377,7 @@ placeholder default for `CITYFLOW_SILVER_ROOT` ([`gold.md`](gold.md), section 2)
 | 1 | Dagster project setup | dependencies, `orchestration/` package, `dagster.yaml` with SQLite storage and the run limit, `dagster dev` starts | done |
 | 2 | Asset definitions | `raw_trips`, `medallion_layers`, storage resource, tests with `moto` | done |
 | 3 | dbt integration | `gold_marts` through `dagster-dbt`, months from published Silver manifests | done |
-| 4 | Run metadata | stage on failure, `cityflow/month` tag, mart row counts, dbt tests as checks | to do |
+| 4 | Run metadata | stage on failure, `cityflow/month` tag, mart row counts, dbt tests as checks | done |
 | 5 | Reruns and backfills | the tests in section 9, the rest of the runbook (section 10) | to do |
 | 6 | Schedule, alerts, Compose | later; only after reruns are proven safe | to do |
 

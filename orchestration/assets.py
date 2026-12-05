@@ -27,7 +27,14 @@ from orchestration.dbt_project import DBT_PROJECT_DIR, dbt_project
 from orchestration.gold import MARTS, count_rows, published_silver_months
 from orchestration.partitions import month_from_partition_key, monthly_partitions
 from orchestration.resources import S3StorageResource
-from orchestration.run_metadata import tag_run_with_month
+from orchestration.run_metadata import (
+    CONFIG_STAGES,
+    GOLD_STAGES,
+    INGESTION_STAGES,
+    TRANSFORM_STAGES,
+    failed_stage,
+    tag_run_with_month,
+)
 
 # Layer / dataset, the same names as the dbt source silver.yellow_trips
 # (dbt/models/staging/_sources.yml), so Gold can depend on Silver by key.
@@ -50,13 +57,19 @@ def raw_trips(
     into a temporary folder that is removed afterwards, validated against the
     raw data contract and published with its manifest. A month that is already
     published with the same checksum is skipped, so rerunning is safe
-    (docs/ingestion.md, section 7). Any error is raised as is and fails the run.
+    (docs/ingestion.md, section 7). An error fails the run with the stage it
+    happened in: config, download, validate or publish, as in the CLI.
     """
     month = month_from_partition_key(context.partition_key)
     tag_run_with_month(context, month)
-    adapter = storage.get_adapter()
+    with failed_stage(CONFIG_STAGES, month):
+        adapter = storage.get_adapter()
 
-    with httpx.Client() as client, tempfile.TemporaryDirectory() as temp_dir:
+    with (
+        failed_stage(INGESTION_STAGES, month),
+        httpx.Client() as client,
+        tempfile.TemporaryDirectory() as temp_dir,
+    ):
         outcome = ingest_month(month, client, adapter, Path(temp_dir))
 
     context.log.info("Raw data for %s: %s", month, outcome)
@@ -83,13 +96,16 @@ def medallion_layers(
     month is done (docs/medallion.md). transform_month fails before uploading
     anything if input_rows != accepted_rows + rejected_rows.
 
-    Each layer reports its own row count from the quality summary.
+    Each layer reports its own row count from the quality summary. An error
+    fails the run with the stage it happened in: config, input, transform,
+    publish or storage, as in the CLI.
     """
     month = month_from_partition_key(context.partition_key)
     tag_run_with_month(context, month)
-    adapter = storage.get_adapter()
+    with failed_stage(CONFIG_STAGES, month):
+        adapter = storage.get_adapter()
 
-    with tempfile.TemporaryDirectory() as temp_dir:
+    with failed_stage(TRANSFORM_STAGES, month), tempfile.TemporaryDirectory() as temp_dir:
         summary = transform_month(storage=adapter, month=month, work_dir=Path(temp_dir))
 
     context.log.info(
@@ -126,13 +142,18 @@ def gold_marts(
     (docs/orchestration.md, section 4). dbt's tests run in the same build and
     show up in Dagster as asset checks.
 
-    Each model records the months it was built from, and each mart its row
-    count.
+    Each model records the months it was built from and its row count. An
+    error fails the run with its stage: config, storage (listing Silver),
+    input (no published month) or dbt (a model or a test failed).
     """
-    months = published_silver_months(storage.get_adapter())
+    with failed_stage(CONFIG_STAGES):
+        adapter = storage.get_adapter()
+    with failed_stage(GOLD_STAGES):
+        months = published_silver_months(adapter)
     if not months:
         raise Failure(
-            "No month has published Silver yet; materialize medallion_layers first"
+            "No month has published Silver yet; materialize medallion_layers first",
+            metadata={"stage": "input"},
         )
 
     # dbt reads Silver from CITYFLOW_SILVER_ROOT. The dbt CLI gets a copy of
@@ -158,23 +179,24 @@ def gold_marts(
     # the DuckDB file, so their outputs are held back until then. Every other
     # event is passed on as dbt reports it.
     held_marts: list[Output[Any]] = []
-    try:
-        for event in build.stream():
-            if isinstance(event, Output):
-                event = event.with_metadata(
-                    {**event.metadata, "source_months": ", ".join(months)}
-                )
-                if event.output_name in MARTS:
-                    held_marts.append(event)
-                    continue
-            yield event
-    except DagsterDbtCliRuntimeError:
-        # A mart that was built is still reported, only without its count.
-        yield from held_marts
-        raise
+    with failed_stage(GOLD_STAGES):
+        try:
+            for event in build.stream():
+                if isinstance(event, Output):
+                    event = event.with_metadata(
+                        {**event.metadata, "source_months": ", ".join(months)}
+                    )
+                    if event.output_name in MARTS:
+                        held_marts.append(event)
+                        continue
+                yield event
+        except DagsterDbtCliRuntimeError:
+            # A mart that was built is still reported, only without its count.
+            yield from held_marts
+            raise
 
-    row_counts = count_rows(Path(os.environ["CITYFLOW_DUCKDB_PATH"]), MARTS)
-    for event in held_marts:
-        yield event.with_metadata(
-            {**event.metadata, "dagster/row_count": row_counts[event.output_name]}
-        )
+        row_counts = count_rows(Path(os.environ["CITYFLOW_DUCKDB_PATH"]), MARTS)
+        for event in held_marts:
+            yield event.with_metadata(
+                {**event.metadata, "dagster/row_count": row_counts[event.output_name]}
+            )
