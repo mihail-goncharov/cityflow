@@ -12,7 +12,7 @@ Dagster runs the existing stages for one month, or for several selected months,
 and records what happened. It adds no business logic: every asset is a thin
 wrapper around code that already exists and is already tested
 ([`ingestion.md`](ingestion.md), [`medallion.md`](medallion.md),
-[`gold.md`](gold.md)). This document is the design and, later, the runbook: how
+[`gold.md`](gold.md)). This document is the design and the runbook: how
 the asset graph and monthly partitions are defined, how a month is passed to
 every stage, what happens when a run is repeated or fails, how concurrent runs
 are limited, and how an operator diagnoses and retries a failed run.
@@ -184,17 +184,19 @@ cleaned up first, because of how the stages publish:
 | `medallion_layers`, between uploads | Some layers replaced, Silver manifest not yet new | Runs from the start; all layers are written again, Silver last |
 | `gold_marts` | Silver published; marts old or partly rebuilt | Rebuild replaces the tables from all published months |
 
-- Use **Retry from failure** (UI) or rerun the failed partition: both reach the
-  same state, because each stage is a complete, repeatable step.
+- Use **Re-execute → From failure** (UI) or rerun the failed partition: both
+  reach the same state, because each stage is a complete, repeatable step.
 - A month is complete only when its Silver manifest is `published` **and** Gold
   was built after it. Dagster's materialization state shows the first; the
   marts' `source_month` column shows the second.
-- A failed run must never leave a mart with a month's rows only half-loaded.
-  dbt builds each table in one statement and the DuckDB file takes one writer
-  at a time (section 7), so a failed build leaves the previous table, not a
-  partial one. `test_a_failed_gold_build_keeps_the_marts_and_a_retry_completes_them`
-  checks this: after a failed build the marts are exactly the last good build,
-  and the retry completes them.
+- A failed run never leaves a mart half-loaded. dbt replaces each table in one
+  step and the DuckDB file takes one writer at a time (section 7), so every
+  mart is either the previous table or the new one, never part of each. If dbt
+  fails between two marts, one mart can be new and another still old until the
+  retry rebuilds them all; until then Gold is not complete (see the previous
+  point). `test_a_failed_gold_build_keeps_the_marts_and_a_retry_completes_them`
+  checks a failure before the marts: they stay exactly the last good build, and
+  the retry completes them.
 
 
 ## 7. Concurrency
@@ -274,10 +276,10 @@ connection (`orchestration.gold.count_rows`) and reports them as
 reported, without a count. Only the marts built in the run are counted: a run
 of part of Gold may build none (below).
 
-**Gold in parts.** In a backfill, Dagster runs Gold in two parts: first the
-models that need no Silver (`taxi_zone_lookup`, `dim_zone`), at once, and after
-every month of the backfill the rest, once, from all published months (checked
-on 2026-12-07). On a new DuckDB file the first part must not touch
+**Gold in parts.** In a backfill, Dagster runs Gold in two parts: first,
+straight away, the models that need no Silver (`taxi_zone_lookup`, `dim_zone`);
+then, after every month of the backfill, the rest, once, from all published
+months (checked on 2026-12-07). On a new DuckDB file the first part must not touch
 `stg_silver_trips`, which does not exist yet. dbt's default test selection would
 add the `relationships` test between `stg_silver_trips` and `dim_zone` to it, so
 `gold_marts` sets `DBT_INDIRECT_SELECTION=buildable`: a test runs only when every
@@ -405,13 +407,19 @@ keys; the three layers are one step, so all three are selected:
 uv run dagster asset materialize -m orchestration.definitions --select "raw_trips,bronze/yellow_trips,silver/yellow_trips,quarantine/yellow_trips" --partition 2025-02-01
 ```
 
-A run of part of Gold may log a `WARNING` that a dbt test is logged as an
-`AssetObservation` instead of an `AssetCheckResult`. The test ran and its result
-is in the log; it is not a failure.
+This builds the month up to Silver, without Gold. After the last month, build
+Gold once from the UI: select only the dbt assets and materialize (section 10.2,
+"Gold alone").
+
+If you select only part of Gold by hand, a dbt test that also checks a model
+outside your selection may still run and be logged as a `WARNING`, "Logging an
+`AssetObservation` instead of an `AssetCheckResult`". The test ran and its
+result is in the log; it is not a failure.
 
 ### 10.4 Diagnose a failed run
 
-Open the failed run and click the failed step. Its metadata has `stage`,
+Open the failed run and click the failed step. The first line says what failed,
+for example `2025-01 failed at stage publish: ...`. The metadata has `stage`,
 `reason` and, for a monthly asset, `month`; the original error is below it.
 
 | `stage` | Typical `reason` | Cause | What to do |
@@ -427,7 +435,7 @@ Open the failed run and click the failed step. Its metadata has `stage`,
 | `input` | `does not match its manifest` | The stored Raw object was changed | **Do not retry.** Investigate the bucket |
 | `transform` | row count mismatch or a `polars` error | A bug or unexpected data | Do not retry blindly; read the error |
 | `storage` | `Failed to ...` | Usually the tunnel, as for `publish` | Open the tunnel, retry |
-| `input` (Gold) | `No month has published Silver yet` | No month was transformed | Run the monthly assets first |
+| `input` (Gold) | none; the first line says `No month has published Silver yet` | No month was transformed | Run the monthly assets first |
 | `dbt` | dbt failed | A model failed or a dbt test found bad data | Open the step's log; a failed check is on the model's **Checks** tab |
 
 The stage names are the same as in the ingestion and transform CLIs, so
@@ -471,7 +479,7 @@ The stage names are the same as in the ingestion and transform CLIs, so
 | `max_concurrent_runs` | `dagster.yaml` | 1 |
 
 The dbt target is `rustfs` for real runs (set on the `dbt` resource in
-`orchestration/definitions.py`) and `dev` (local Silver fixture) in tests.
+`orchestration/definitions.py`) and `dev` (local Silver files) in tests.
 `dagster dev` re-parses the dbt project at startup; the tests parse it once per
 session (`tests/conftest.py`). Parsing needs no credentials: `_sources.yml` has a
 placeholder default for `CITYFLOW_SILVER_ROOT` ([`gold.md`](gold.md), section 2).
@@ -486,7 +494,7 @@ placeholder default for `CITYFLOW_SILVER_ROOT` ([`gold.md`](gold.md), section 2)
 | 3 | dbt integration | `gold_marts` through `dagster-dbt`, months from published Silver manifests | done |
 | 4 | Run metadata | stage on failure, `cityflow/month` tag, mart row counts, dbt tests as checks | done |
 | 5 | Reruns and backfills | the tests in section 9, the rest of the runbook (section 10) | done |
-| 6 | Schedule, alerts, Compose | later; only after reruns are proven safe | to do |
+| 6 | Schedule, alerts, Compose | next: reruns are now proven safe (section 9) | to do |
 
 The partition definition is needed from step 2 in practice (assets are written
 per month from the start), but step 5 is where the rerun guarantees are proven
