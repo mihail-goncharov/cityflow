@@ -9,12 +9,14 @@ uses to read Silver, cannot see moto's in-memory S3.
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 import boto3
 import duckdb
 import httpx
+import polars as pl
 import pytest
 from dagster import ExecuteInProcessResult, materialize
 from dagster_dbt import DbtCliResource
@@ -22,6 +24,7 @@ from moto import mock_aws
 
 from cityflow.ingestion.download import build_source_url
 from cityflow.storage.s3_adapter import S3StorageAdapter
+from cityflow.transform.layers import Layer, build_layer_key
 from orchestration.assets import gold_marts, medallion_layers, raw_trips
 from orchestration.dbt_project import dbt_project
 from orchestration.gold import SILVER_PREFIX
@@ -29,6 +32,13 @@ from orchestration.resources import S3StorageResource
 from tests.taxi_data import raw_parquet
 
 PIPELINE_BUCKET = "cityflow-pipeline-test"
+
+# The grain of every mart: the columns that must be unique (docs/gold.md).
+MART_KEYS = {
+    "mart_daily_trips": ["pickup_date"],
+    "mart_hourly_demand": ["pickup_date", "pickup_hour"],
+    "mart_pickup_zone_daily": ["pickup_date", "pickup_location_id"],
+}
 
 
 class MotoStorage(S3StorageResource):
@@ -90,6 +100,38 @@ class Pipeline:
             return connection.execute(sql).fetchall()
         finally:
             connection.close()
+
+    def layer(self, layer: Layer, month: str) -> pl.DataFrame:
+        """The published rows of one layer for one month."""
+        data = self.adapter.read_bytes(build_layer_key(layer, month))
+        assert data is not None, f"no {layer} for {month}"
+        return pl.read_parquet(BytesIO(data))
+
+    def objects(self, month: str) -> dict[str, bytes]:
+        """Every stored object of the month, in every layer, by key."""
+        year, month_number = month.split("-")
+        folder = f"/year={year}/month={month_number}/"
+        return {
+            key: self.adapter.read_bytes(key) or b""
+            for key in self.adapter.list_objects()
+            if folder in key
+        }
+
+    def marts(self) -> dict[str, list[tuple[Any, ...]]]:
+        """Every row of every mart, sorted, so equal data compares equal."""
+        return {
+            mart: self.query(f"select * from {mart} order by all")  # noqa: S608
+            for mart in MART_KEYS
+        }
+
+    def duplicate_mart_keys(self) -> dict[str, int]:
+        """Rows beyond the first for each key, per mart; 0 means unique."""
+        return {
+            mart: self.query(
+                f"select count(*) - count(distinct ({', '.join(keys)})) from {mart}"  # noqa: S608
+            )[0][0]
+            for mart, keys in MART_KEYS.items()
+        }
 
 
 @pytest.fixture
