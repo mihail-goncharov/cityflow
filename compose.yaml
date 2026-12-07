@@ -1,7 +1,44 @@
-# CityFlow — RustFS object storage (single-node / single-disk)
+# CityFlow — RustFS object storage (single-node / single-disk) and, with the
+# `orchestration` profile, the Dagster UI and daemon.
 # Runtime: Docker Compose on laptop or CityFlow VM (Proxmox)
 # Persistent data stays outside Git in CITYFLOW_DATA_DIR.
 # RustFS SNSD is for development / learning, not high availability.
+
+# Settings shared by the two Dagster services (docs/orchestration.md, section 10).
+x-dagster: &dagster
+  profiles: ["orchestration"]
+  build: .
+  image: cityflow-dagster:local
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  environment:
+    # Run history (SQLite) lives here; dagster.yaml is mounted into it below.
+    DAGSTER_HOME: /dagster_home
+    # Inside Compose, RustFS is reached by its service name: no SSH tunnel.
+    S3_ENDPOINT_URL: http://rustfs:9000
+    # Not marked required here: Compose checks every variable in the file, even
+    # for services that are not started, and RustFS alone must start without
+    # them. Set them in .env before starting Dagster (docs/orchestration.md).
+    S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+    S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+    S3_BUCKET: ${S3_BUCKET:-}
+    # The Gold marts, on a volume, so they outlive the container.
+    CITYFLOW_DUCKDB_PATH: /gold/cityflow.duckdb
+  # The image runs as UID:GID 10002:10002; these folders must be writable by it.
+  volumes:
+    - "${CITYFLOW_DATA_DIR:-./.local/data}/dagster:/dagster_home"
+    - "./orchestration/dagster.yaml:/dagster_home/dagster.yaml:ro"
+    - "${CITYFLOW_DATA_DIR:-./.local/data}/gold:/gold"
+  depends_on:
+    rustfs:
+      condition: service_healthy
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 services:
   rustfs:
     image: ${RUSTFS_IMAGE:-rustfs/rustfs:latest}
@@ -42,3 +79,34 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # The Dagster UI. It shows runs and assets and queues new runs; it runs
+  # nothing itself.
+  dagster-webserver:
+    <<: *dagster
+    command: ["dagster-webserver", "-m", "orchestration.definitions", "-h", "0.0.0.0", "-p", "3000"]
+    # Default: localhost-only, like RustFS. Reach it through an SSH tunnel or
+    # bind DAGSTER_BIND_IP to the VM's Tailscale IP in .env.
+    ports:
+      - "${DAGSTER_BIND_IP:-127.0.0.1}:${DAGSTER_PORT:-3000}:3000"
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/server_info')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # The Dagster daemon: takes runs from the queue one at a time (dagster.yaml)
+  # and runs them, and evaluates schedules. Pipeline runs execute in this
+  # container, so it gets most of the memory of the 8 GB VM.
+  dagster-daemon:
+    <<: *dagster
+    command: ["dagster-daemon", "run", "-m", "orchestration.definitions"]
+    mem_limit: 5g
+    healthcheck:
+      test: ["CMD", "dagster-daemon", "liveness-check"]
+      interval: 60s
+      timeout: 30s
+      retries: 3
+      start_period: 120s

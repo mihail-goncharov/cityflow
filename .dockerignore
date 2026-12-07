@@ -1,0 +1,25 @@
+# Only what the Dagster image needs is copied (see Dockerfile). This keeps
+# secrets, data and local run history out of the image and the build context.
+.env
+.env.*
+.git/
+.venv/
+.local/
+data/
+tmp/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+coverage.xml
+*.duckdb
+*.duckdb.wal
+dbt/target/
+dbt/logs/
+dbt/.user.yml
+orchestration/history/
+orchestration/storage/
+orchestration/schedules/
+orchestration/logs/
+.tmp_dagster_home_*/
