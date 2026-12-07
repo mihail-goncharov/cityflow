@@ -7,7 +7,7 @@ fixture (tests/integration/conftest.py): fake TLC server, moto S3, real dbt.
 from datetime import datetime
 
 import polars as pl
-from dagster import AssetKey
+from dagster import AssetKey, Definitions
 
 from cityflow.ingestion.manifest import build_manifest_key, read_manifest
 from cityflow.transform.layer_manifest import read_layer_manifest
@@ -15,7 +15,8 @@ from cityflow.transform.layers import build_layer_manifest_key
 from cityflow.transform.reasons import RejectReason
 from cityflow.transform.split import REJECT_REASONS_COLUMN
 from orchestration import assets
-from orchestration.assets import gold_marts
+from orchestration.assets import gold_marts, medallion_layers, raw_trips
+from orchestration.automation import monthly_pipeline
 from orchestration.gold import published_silver_months
 from tests.integration.conftest import MART_KEYS
 from tests.taxi_data import TRIPS_BY_MONTH, at, trip
@@ -171,3 +172,19 @@ def test_a_two_month_backfill_leaves_other_months_unchanged(pipeline):
     assert pipeline.layer("silver", "2025-02").height == 3
     assert trips_per_month(pipeline) == {"2025-01": 3, "2025-02": 3, "2025-03": 1}
     assert pipeline.duplicate_mart_keys() == dict.fromkeys(MART_KEYS, 0)
+
+
+def test_the_monthly_job_runs_one_month_from_raw_to_gold(pipeline):
+    """The job the weekly schedule launches: Raw to Gold in one run."""
+    pipeline.serve("2025-02", TRIPS_BY_MONTH["2025-02"])
+    job = Definitions(
+        assets=[raw_trips, medallion_layers, gold_marts],
+        jobs=[monthly_pipeline],
+        resources=pipeline.resources,
+    ).resolve_job_def("monthly_pipeline")
+
+    result = job.execute_in_process(partition_key="2025-02-01")
+
+    assert result.success
+    assert pipeline.layer("silver", "2025-02").height == 3
+    assert trips_per_month(pipeline) == {"2025-02": 3}

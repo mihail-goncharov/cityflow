@@ -416,7 +416,32 @@ outside your selection may still run and be logged as a `WARNING`, "Logging an
 `AssetObservation` instead of an `AssetCheckResult`". The test ran and its
 result is in the log; it is not a failure.
 
-### 10.4 Diagnose a failed run
+### 10.4 The weekly schedule
+
+`orchestration/automation.py` defines the job `monthly_pipeline` (every asset,
+one month per run, Gold in the same run) and the schedule `weekly_new_month`,
+which runs it every Monday at 06:00 UTC. TLC publishes a month about two months
+late, on no fixed date, so each week the schedule:
+
+1. takes the month after the newest month with published Silver (`2025-01` if
+   there is none). A month that failed half-way has no published Silver, so it
+   is tried again the next week;
+2. **skips** if that month has not ended, if a run for it is already queued or
+   running, or if TLC has not published its file yet (a `HEAD` request, nothing
+   is downloaded) or cannot be reached;
+3. otherwise starts **one** run for that month, tagged `cityflow/month`.
+
+A skip is not a failure: the reason is shown under **Automation →
+`weekly_new_month`**, for example `TLC has not published 2026-11 yet`. The run
+goes through the queue like any other (section 7), so the schedule never starts
+a second run next to an active one. It processes at most one month a week; to
+catch up several months at once, use a backfill (section 10.3).
+
+The schedule is **off** until an operator turns it on: **Automation →
+`weekly_new_month` → Start schedule**. It needs the Dagster daemon, which
+`dagster dev` and the Compose service `dagster-daemon` run.
+
+### 10.5 Diagnose a failed run
 
 Open the failed run and click the failed step. The first line says what failed,
 for example `2025-01 failed at stage publish: ...`. The metadata has `stage`,
@@ -441,7 +466,7 @@ for example `2025-01 failed at stage publish: ...`. The metadata has `stage`,
 The stage names are the same as in the ingestion and transform CLIs, so
 [`ingestion.md`](ingestion.md), section 5, describes the same Raw failures.
 
-### 10.5 Retry safely
+### 10.6 Retry safely
 
 1. Fix the cause first (table above). A retry with the same cause fails the
    same way.
@@ -451,7 +476,7 @@ The stage names are the same as in the ingestion and transform CLIs, so
 3. **Do not retry** a checksum conflict (`publish`) or a changed Raw object
    (`input`): the stored data and the new data differ, and a person decides.
 
-### 10.6 Check the result
+### 10.7 Check the result
 
 - `raw_trips`: `outcome` is `published`, `skipped` or `recovered`.
 - Each layer: `row_count`; Bronze equals Silver plus Quarantine.
@@ -459,7 +484,7 @@ The stage names are the same as in the ingestion and transform CLIs, so
   in `source_months`.
 - The checks of the marts on their **Checks** tab all passed.
 
-### 10.7 Never
+### 10.8 Never
 
 - Start a run from the CLI while another run is active: the CLI skips the
   queue (section 7).
