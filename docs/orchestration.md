@@ -1,12 +1,12 @@
 # Orchestration: Dagster pipeline, monthly partitions, reruns and backfills
 
-**Status:** partly implemented for EPIC-06. The asset graph from Raw to the Gold
-marts (sections 2 to 4), the monthly partitions and the one-run limit are in
-`orchestration/` and were run end to end against RustFS on 2026-12-01
-(section 10). Run metadata (section 8) is in place: the month tag, the failed
-stage and the mart row counts. The rerun and backfill tests (section 9) are
-still to do. Sections marked **(to verify)**
-depend on Dagster behaviour that has not been checked yet.
+**Status:** implemented for EPIC-06 up to reruns and backfills. The asset graph
+from Raw to the Gold marts (sections 2 to 4), the monthly partitions, the
+one-run limit and the run metadata (section 8) are in `orchestration/`. One
+month was run end to end against RustFS on 2026-12-01, and a two-month backfill
+on 2026-12-07 (section 10). The rerun, retry and backfill guarantees are checked
+by tests (section 9). Schedules, alerts and the Compose services are a later
+EPIC-06 issue.
 
 Dagster runs the existing stages for one month, or for several selected months,
 and records what happened. It adds no business logic: every asset is a thin
@@ -128,10 +128,26 @@ the steps `raw_trips`, `medallion_layers`, `gold_marts`, in that order: Gold
 started only after the month's layers were published. No separate Gold job is
 needed for a single month.
 
-**Open question (to verify in the backfill issue):** the same selection with
-*several* partitions (a backfill). Dagster may then run Gold once per month or
-once after all months; either is correct, because each build reads every
-published month, but it changes the run time.
+**Several months and Gold in one backfill (checked on 2026-12-07).** The same
+selection with the partitions `2025-01` and `2025-02` started a backfill of
+four runs, one at a time:
+
+| Order | Run | Duration |
+|---|---|---|
+| 1 | Gold models that need no Silver: `taxi_zone_lookup`, `dim_zone` | 31 s |
+| 2 | `2025-01`: `raw_trips` (`skipped`), `medallion_layers` | 4 min 36 s |
+| 3 | `2025-02`: `raw_trips` (`published`), `medallion_layers` | 5 min 46 s |
+| 4 | the rest of Gold, once, with `source_months` `["2025-01", "2025-02"]` | 1 min 11 s |
+
+Dagster waits for every month in the backfill before the Gold models that read
+Silver, so Gold is built **once**, from all months. The marts then had 59 days
+(31 + 28) and 1,416 day-and-hour rows (59 × 24). The whole backfill took
+14 min 13 s.
+
+So no separate Gold job and no named monthly job are needed: selecting every
+asset and choosing the months gives the right runs, for one month and for a
+backfill. Running Gold in two parts needs care on a new DuckDB file
+(section 8, "Gold in parts").
 
 
 ## 5. Reruns: what each stage does when the month is repeated
@@ -176,7 +192,9 @@ cleaned up first, because of how the stages publish:
 - A failed run must never leave a mart with a month's rows only half-loaded.
   dbt builds each table in one statement and the DuckDB file takes one writer
   at a time (section 7), so a failed build leaves the previous table, not a
-  partial one **(to verify with the failure-injection test in section 9)**.
+  partial one. `test_a_failed_gold_build_keeps_the_marts_and_a_retry_completes_them`
+  checks this: after a failed build the marts are exactly the last good build,
+  and the retry completes them.
 
 
 ## 7. Concurrency
@@ -196,12 +214,20 @@ is active at a time**.
   the conditional manifest write and fails with `PublicationError`
   ([`ingestion.md`](ingestion.md), section 7).
 
-**Limit of the queue (to verify):** the queue is applied by the Dagster daemon.
-A command that runs a job in the current process, such as
-`dagster asset materialize`, may bypass it. The runbook (section 10) therefore
-tells the operator to launch runs through the UI, or through a CLI path that
-goes through the daemon, and not to start a second run by hand while one is
-active. Test coverage for the limit is described in section 9.
+**Limit of the queue (checked on 2026-12-05 and 2026-12-07).** The queue is
+applied by the Dagster daemon, which `dagster dev` starts:
+
+- Runs launched from the UI, one month or a backfill, wait in the queue. The
+  daemon logs `1 runs are currently in progress. Maximum is 1, won't launch more.`
+  and the waiting run shows as *Queued*.
+- `dagster asset materialize` runs in the terminal's own process and **skips the
+  queue**: its log goes straight to `RUN_START`, with no queue step. It can
+  start while another run is active.
+
+So the runbook (section 10) launches runs from the UI, and uses the CLI only
+for one month when nothing else is running. The configured limit is checked by
+`tests/unit/test_orchestration_config.py`; the queue itself needs the daemon,
+so it is checked by hand, not by a test.
 
 
 ## 8. Run metadata
@@ -270,23 +296,34 @@ asset check on that model instead of an observation with a `WARNING`.
 
 ## 9. Tests
 
-Tests follow the existing approach: no real network and no RustFS. They use
-`moto` for S3 and small synthetic Parquet files, and run assets in-process with
-Dagster's `materialize(...)` and an explicit partition key.
+Tests follow the existing approach: no real network and no RustFS. The rerun
+and backfill tests run the real assets with Dagster's `materialize(...)` through
+the `pipeline` fixture (`tests/integration/conftest.py`):
 
-| What is checked | How |
+- a fake TLC server serves small made-up Parquet files (`tests/taxi_data.py`:
+  2025-01 with 5 trips, 2025-02 with 4, including the month boundary and rows
+  the quality rules reject);
+- `moto`'s in-memory S3 replaces RustFS;
+- dbt builds Gold with the `dev` target into a temporary DuckDB file. DuckDB
+  cannot see moto's in-memory S3, so the test storage resource copies Silver
+  to a local folder, with the bucket's layout, when Gold asks for it.
+
+| What is checked | Test (`tests/integration/test_pipeline_reruns.py` unless noted) |
 |---|---|
-| The month reaches every stage | Run `2025-02`; assert the Raw, Bronze, Silver and Quarantine keys all contain `year=2025/month=02` and the manifests name `2025-02` |
-| Partition boundaries | A synthetic file with trips at the last second of the month and the first second of the next: the next month's trip is rejected as `pickup_outside_month`, not counted twice |
-| Same month twice | Run, snapshot row counts, unique keys and mart aggregates, run again, compare; `raw_trips` reports `skipped` the second time |
-| Failed run, then retry | Make `gold_marts` fail once, assert the marts hold the previous values, retry, assert the complete result with no duplicate keys |
-| Two-month backfill | Run `2025-01` and `2025-02`; both outputs exist and are separate, and a third published month's objects are byte-identical before and after |
-| Concurrency limit | The configured value is 1 (read from `dagster.yaml`); a queued-coordinator test, if Dagster's test utilities allow it (to verify) |
-| Metadata (done) | A run has the `cityflow/month` tag; a failed run's `Failure` carries `stage` for every stage of every asset; each mart has `dagster/row_count` and `source_months` (`tests/unit/test_orchestration_assets.py`, `tests/integration/test_gold_marts_asset.py`) |
+| The month reaches every stage | `test_the_month_reaches_every_stage`: every object of `2025-02` is under `year=2025/month=02/`, every manifest names `2025-02`, and Gold has only February |
+| Partition boundaries | `test_a_trip_belongs_to_the_month_of_its_pickup`: the last second of January stays in January; a February pickup in the January file is rejected as `pickup_outside_month`, so 1 February is counted once |
+| Same month twice | `test_running_a_month_again_changes_nothing`: `raw_trips` reports `skipped`; every layer and every mart is identical, with no duplicate keys |
+| Failed run, then retry | `test_a_failed_gold_build_keeps_the_marts_and_a_retry_completes_them`: the failure has `stage` `dbt`, the marts keep the last good build, and the retry completes both months |
+| Two-month backfill | `test_a_two_month_backfill_leaves_other_months_unchanged`: the runs in the order of the 2026-12-07 backfill (section 4); a month published before is byte for byte unchanged, and Gold has all three months |
+| Gold in parts on a new database | `test_a_run_that_builds_no_mart_works_on_an_empty_database` (`tests/integration/test_gold_marts_asset.py`) |
+| Concurrency limit | The configured value is 1 (`tests/unit/test_orchestration_config.py`). The queue needs the Dagster daemon, so it was checked by hand (section 7) |
+| Metadata | A run has the `cityflow/month` tag; a failed run's `Failure` carries `stage` for every stage of every asset; each mart has `dagster/row_count` and `source_months` (`tests/unit/test_orchestration_assets.py`, `tests/integration/test_gold_marts_asset.py`) |
 
-The synthetic datasets are kept small (tens of rows, see
-`cityflow.gold.fixture` for the existing pattern), so the whole set runs in the
-normal `pytest` job.
+A test cannot start a real Dagster backfill, which needs the daemon. The
+backfill test repeats the runs of the real backfill in the same order; the
+2026-12-07 backfill is the evidence that Dagster runs them that way. Each test
+with Gold runs a real `dbt build`, so these tests add about three minutes to
+the `pytest` job.
 
 
 ## 10. Operator runbook
@@ -346,23 +383,80 @@ Gold alone (only the dbt assets selected) runs the same `dbt build` and needs no
 partition. It fails with `No month has published Silver yet` if no month has
 been transformed.
 
-### 10.3 Still to write
+### 10.3 Backfill selected months
 
-These parts are written with the issues that implement them:
+1. **Assets → Global asset lineage.** Select every asset.
+2. **Materialize**, choose the months' partitions (for example `2025-01-01` and
+   `2025-02-01`), and launch. With more than one partition Dagster starts a
+   **backfill**; follow it under **Overview → Backfills**.
+3. The backfill runs one run per month and Gold once at the end, one run at a
+   time (section 4). Expect about 5 minutes per month through the SSH tunnel,
+   plus about a minute for Gold.
+4. Months outside the selection are not touched. Gold is rebuilt from every
+   month with published Silver, not only the selected ones.
 
-1. **Backfill selected months:** UI steps and the CLI form.
-2. **Diagnose a failed run:** open the run, read the failed asset's `stage`
-   and reason, and match it to the failure tables in
-   [`ingestion.md`](ingestion.md) section 5. Typical causes: SSH tunnel closed,
-   TLC file not published yet, checksum conflict.
-3. **Retry safely:** what to fix first, then **Retry from failure** or rerun the
-   same partition. When *not* to retry: a `published` checksum conflict means
-   the stored month and the new file differ and needs a manual decision
-   ([`ingestion.md`](ingestion.md), section 7).
-4. **Check the result:** row counts in the run metadata, and the marts'
-   `source_month` list.
-5. **Never:** start a second run while one is active; delete objects by hand to
-   "reset" a month.
+From the command line there is no range: `--partition-range` needs assets that
+process several months in one run, and these assets process one month per run.
+Run one month at a time, and only when no other run is active, because the CLI
+skips the queue (section 7). The selection is a comma-separated list of asset
+keys; the three layers are one step, so all three are selected:
+
+```powershell
+uv run dagster asset materialize -m orchestration.definitions --select "raw_trips,bronze/yellow_trips,silver/yellow_trips,quarantine/yellow_trips" --partition 2025-02-01
+```
+
+A run of part of Gold may log a `WARNING` that a dbt test is logged as an
+`AssetObservation` instead of an `AssetCheckResult`. The test ran and its result
+is in the log; it is not a failure.
+
+### 10.4 Diagnose a failed run
+
+Open the failed run and click the failed step. Its metadata has `stage`,
+`reason` and, for a monthly asset, `month`; the original error is below it.
+
+| `stage` | Typical `reason` | Cause | What to do |
+|---|---|---|---|
+| `config` | the variable's name, for example `'S3_ENDPOINT_URL'` | `.env` lacks an `S3_*` variable | Fix `.env`, restart Dagster, retry |
+| `download` | `403 Forbidden` | TLC has not published the month yet (TLC publishes about two months late) | Wait; retry when the file exists |
+| `download` | `Failed to download ... after 3 attempts` | Network or TLC server problem | Retry later |
+| `validate` | schema or unreadable data | The TLC file breaks the [raw data contract](raw_data_contract.md) | Do not retry; check the file against the contract |
+| `publish` | `Failed to read ... from bucket` | The SSH tunnel to RustFS is closed (the cause below says `connection refused`) | Open the tunnel, retry |
+| `publish` | `already published with SHA-256 ... but the new file has SHA-256 ...` | TLC changed a published month | **Do not retry.** Decide by hand which file is right ([`ingestion.md`](ingestion.md), section 7) |
+| `publish` | `unfinished (pending) publication` | Another run is publishing the month, or one was interrupted with other bytes | Wait for the other run; if none is active, see [`ingestion.md`](ingestion.md), section 8 |
+| `input` | `No Raw manifest` or `not published yet` | Raw for the month is missing or unfinished | Run `raw_trips` for the month first |
+| `input` | `does not match its manifest` | The stored Raw object was changed | **Do not retry.** Investigate the bucket |
+| `transform` | row count mismatch or a `polars` error | A bug or unexpected data | Do not retry blindly; read the error |
+| `storage` | `Failed to ...` | Usually the tunnel, as for `publish` | Open the tunnel, retry |
+| `input` (Gold) | `No month has published Silver yet` | No month was transformed | Run the monthly assets first |
+| `dbt` | dbt failed | A model failed or a dbt test found bad data | Open the step's log; a failed check is on the model's **Checks** tab |
+
+The stage names are the same as in the ingestion and transform CLIs, so
+[`ingestion.md`](ingestion.md), section 5, describes the same Raw failures.
+
+### 10.5 Retry safely
+
+1. Fix the cause first (table above). A retry with the same cause fails the
+   same way.
+2. In the failed run, **Re-execute → From failure**, or materialize the same
+   partition again. Both are safe: every stage can be repeated (sections 5
+   and 6), and nothing needs to be cleaned up first.
+3. **Do not retry** a checksum conflict (`publish`) or a changed Raw object
+   (`input`): the stored data and the new data differ, and a person decides.
+
+### 10.6 Check the result
+
+- `raw_trips`: `outcome` is `published`, `skipped` or `recovered`.
+- Each layer: `row_count`; Bronze equals Silver plus Quarantine.
+- Each mart: `dagster/row_count` and `source_months`; every month you expect is
+  in `source_months`.
+- The checks of the marts on their **Checks** tab all passed.
+
+### 10.7 Never
+
+- Start a run from the CLI while another run is active: the CLI skips the
+  queue (section 7).
+- Delete objects by hand to "reset" a month: a rerun replaces what it must.
+- Retry a checksum conflict without deciding which file is right.
 
 
 ## 11. Configuration
@@ -391,7 +485,7 @@ placeholder default for `CITYFLOW_SILVER_ROOT` ([`gold.md`](gold.md), section 2)
 | 2 | Asset definitions | `raw_trips`, `medallion_layers`, storage resource, tests with `moto` | done |
 | 3 | dbt integration | `gold_marts` through `dagster-dbt`, months from published Silver manifests | done |
 | 4 | Run metadata | stage on failure, `cityflow/month` tag, mart row counts, dbt tests as checks | done |
-| 5 | Reruns and backfills | the tests in section 9, the rest of the runbook (section 10) | to do |
+| 5 | Reruns and backfills | the tests in section 9, the rest of the runbook (section 10) | done |
 | 6 | Schedule, alerts, Compose | later; only after reruns are proven safe | to do |
 
 The partition definition is needed from step 2 in practice (assets are written
