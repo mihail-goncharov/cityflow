@@ -2,7 +2,6 @@ import dataclasses
 import hashlib
 import json
 import logging
-from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -30,47 +29,13 @@ from cityflow.transform.layers import (
     build_quality_summary_key,
 )
 from cityflow.transform.pipeline import TransformInputError, transform_month
-from cityflow.transform.silver import MONEY_COLUMNS
 from cityflow.transform.summary import CountMismatchError
+from tests.taxi_data import SCHEMA, trip
 
 MONTH = "2025-01"
 FILENAME = f"yellow_tripdata_{MONTH}.parquet"
 RAW_KEY = build_object_key(MONTH, FILENAME)
 LAYERS: list[Layer] = ["bronze", "quarantine", "silver"]
-
-SCHEMA: dict[str, Any] = {
-    "VendorID": pl.Int32,
-    "tpep_pickup_datetime": pl.Datetime("us"),
-    "tpep_dropoff_datetime": pl.Datetime("us"),
-    "passenger_count": pl.Int64,
-    "trip_distance": pl.Float64,
-    "RatecodeID": pl.Int64,
-    "store_and_fwd_flag": pl.String,
-    "PULocationID": pl.Int32,
-    "DOLocationID": pl.Int32,
-    "payment_type": pl.Int64,
-    **dict.fromkeys(MONEY_COLUMNS, pl.Float64),
-}
-
-
-def trip(**overrides: Any) -> dict[str, Any]:
-    row: dict[str, Any] = {
-        "VendorID": 1,
-        "tpep_pickup_datetime": datetime(2025, 1, 15, 10, 0),
-        "tpep_dropoff_datetime": datetime(2025, 1, 15, 10, 15),
-        "passenger_count": 1,
-        "trip_distance": 3.2,
-        "RatecodeID": 1,
-        "store_and_fwd_flag": "N",
-        "PULocationID": 132,
-        "DOLocationID": 236,
-        "payment_type": 1,
-        **dict.fromkeys(MONEY_COLUMNS, 1.5),
-    }
-    row["fare_amount"] = 17.5
-    row.update(overrides)
-    return row
-
 
 TRIPS = [
     trip(),
