@@ -245,7 +245,19 @@ silently left out). So `gold_marts` holds back the three marts' outputs until
 `dbt build` has exited, then counts their rows with a read-only DuckDB
 connection (`orchestration.gold.count_rows`) and reports them as
 `dagster/row_count`. If the build fails, the marts that were built are still
-reported, without a count.
+reported, without a count. Only the marts built in the run are counted: a run
+of part of Gold may build none (below).
+
+**Gold in parts.** In a backfill, Dagster runs Gold in two parts: first the
+models that need no Silver (`taxi_zone_lookup`, `dim_zone`), at once, and after
+every month of the backfill the rest, once, from all published months (checked
+on 2026-12-07). On a new DuckDB file the first part must not touch
+`stg_silver_trips`, which does not exist yet. dbt's default test selection would
+add the `relationships` test between `stg_silver_trips` and `dim_zone` to it, so
+`gold_marts` sets `DBT_INDIRECT_SELECTION=buildable`: a test runs only when every
+model it reads is built in the run or upstream of one that is. A full build
+still runs every test. `test_a_run_that_builds_no_mart_works_on_an_empty_database`
+covers this case.
 
 **dbt tests that read two nodes.** `int_trips_with_pickup_zone_keeps_trip_count`
 and the three `*_reconciles_with_silver` tests each read two nodes (two models,
@@ -360,6 +372,7 @@ These parts are written with the issues that implement them:
 | `S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | environment (`.env`) | Same variables as ingestion. `S3_BUCKET` is read when a run starts (`EnvVar`), the keys by `create_s3_client` |
 | `CITYFLOW_SILVER_ROOT` | set by `gold_marts` | Not set by the operator: the asset sets it to `s3://<S3_BUCKET>/silver/nyc_tlc/yellow_taxi` for each run, so Gold reads the bucket the pipeline wrote to |
 | `CITYFLOW_DUCKDB_PATH` | environment, optional | DuckDB file for the marts. Default: the absolute path of `dbt/cityflow.duckdb`, the same file a manual `dbt build` writes. (dbt runs from inside `dbt/`, so the relative default in `profiles.yml` cannot be used.) |
+| `DBT_INDIRECT_SELECTION` | set by `gold_marts` | Not set by the operator: `buildable`, so a run of part of Gold runs only the dbt tests it can (section 8, "Gold in parts") |
 | `DAGSTER_HOME` | environment | **Absolute** path of `orchestration/`, which holds `dagster.yaml`; the run history (`history/`, `logs/`, `schedules/`) is written next to it and ignored by Git |
 | `max_concurrent_runs` | `dagster.yaml` | 1 |
 

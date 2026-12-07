@@ -9,7 +9,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from dagster import Failure, materialize
+from dagster import AssetKey, Failure, materialize
 from dagster_dbt import DbtCliResource
 
 from cityflow.gold.fixture import FIXTURE_MONTH, silver_root, write_silver_fixture
@@ -39,6 +39,7 @@ def gold_env(tmp_path, monkeypatch) -> dict:
     monkeypatch.setenv("CITYFLOW_DUCKDB_PATH", str(database))
     # The asset sets CITYFLOW_SILVER_ROOT; this makes pytest restore it afterwards.
     monkeypatch.delenv("CITYFLOW_SILVER_ROOT", raising=False)
+    monkeypatch.delenv("DBT_INDIRECT_SELECTION", raising=False)
     # Creating a boto3 client makes no network call, so dummy values are enough.
     monkeypatch.setenv("S3_ENDPOINT_URL", "http://127.0.0.1:9000")
     monkeypatch.setenv("S3_ACCESS_KEY", "test-access-key")
@@ -97,6 +98,25 @@ def test_each_mart_records_its_row_count_and_source_months(gold_env, monkeypatch
             gold_env["database"], mart
         )
         assert metadata[mart]["source_months"].value == FIXTURE_MONTH
+
+
+def test_a_run_that_builds_no_mart_works_on_an_empty_database(gold_env, monkeypatch):
+    """A backfill first runs the Gold models that need no Silver on their own.
+
+    That run builds dim_zone and the zone seed but no mart. On a new DuckDB
+    file it must neither run a test that reads stg_silver_trips nor count the
+    marts: none of them exist yet.
+    """
+    monkeypatch.setattr(assets, "published_silver_months", lambda storage: [FIXTURE_MONTH])
+
+    result = materialize(
+        [gold_marts],
+        selection=[AssetKey("dim_zone"), AssetKey("taxi_zone_lookup")],
+        resources=gold_env["resources"],
+    )
+
+    assert result.success
+    assert count_rows(gold_env["database"], "dim_zone") > 0
 
 
 def test_a_failed_dbt_build_fails_at_stage_dbt(gold_env, monkeypatch):

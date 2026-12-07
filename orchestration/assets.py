@@ -156,15 +156,13 @@ def gold_marts(
             metadata={"stage": "input"},
         )
 
-    # dbt reads Silver from CITYFLOW_SILVER_ROOT. The dbt CLI gets a copy of
-    # this process's environment, and each Dagster run is its own process, so
-    # setting it here affects only this run.
+    # Each Dagster run is its own process, so these settings reach only this
+    # run's dbt (docs/orchestration.md, section 11).
     os.environ["CITYFLOW_SILVER_ROOT"] = storage.silver_root()
-    # profiles.yml defaults to the relative path dbt/cityflow.duckdb, meant for
-    # dbt run from the repository root. The dbt CLI resource runs dbt from
-    # inside dbt/, where that path would be dbt/dbt/. Use the same file as an
-    # absolute path, unless the operator chose another one.
+    # Absolute path: dbt runs from inside dbt/, so the relative default breaks.
     os.environ.setdefault("CITYFLOW_DUCKDB_PATH", str(DEFAULT_DUCKDB_PATH))
+    # Run only the dbt tests whose models this run builds (section 8, "Gold in parts").
+    os.environ["DBT_INDIRECT_SELECTION"] = "buildable"
     context.log.info(
         "Building Gold from Silver months %s into %s",
         ", ".join(months),
@@ -195,7 +193,14 @@ def gold_marts(
             yield from held_marts
             raise
 
-        row_counts = count_rows(Path(os.environ["CITYFLOW_DUCKDB_PATH"]), MARTS)
+        # Count only the marts this run built: a run of part of Gold may build
+        # none, and on a new DuckDB file the others do not exist yet.
+        built_marts = [event.output_name for event in held_marts]
+        row_counts = (
+            count_rows(Path(os.environ["CITYFLOW_DUCKDB_PATH"]), built_marts)
+            if built_marts
+            else {}
+        )
         for event in held_marts:
             yield event.with_metadata(
                 {**event.metadata, "dagster/row_count": row_counts[event.output_name]}
