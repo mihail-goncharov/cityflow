@@ -1,12 +1,13 @@
 # Orchestration: Dagster pipeline, monthly partitions, reruns and backfills
 
-**Status:** implemented for EPIC-06 up to reruns and backfills. The asset graph
-from Raw to the Gold marts (sections 2 to 4), the monthly partitions, the
-one-run limit and the run metadata (section 8) are in `orchestration/`. One
-month was run end to end against RustFS on 2026-12-01, and a two-month backfill
-on 2026-12-07 (section 10). The rerun, retry and backfill guarantees are checked
-by tests (section 9). Schedules, alerts and the Compose services are a later
-EPIC-06 issue.
+**Status:** implemented for EPIC-06. The asset graph from Raw to the Gold marts
+(sections 2 to 4), the monthly partitions, the one-run limit, the run metadata
+(section 8) and the weekly schedule (section 10.4) are in `orchestration/`; the
+Dagster UI and daemon run in Compose (section 10.1). One month was run end to
+end against RustFS on 2026-12-01, and a two-month backfill on 2026-12-07
+(section 10). The rerun, retry and backfill guarantees are checked by tests
+(section 9). Failure alerts are not part of EPIC-06: a failed run shows its
+stage in the UI (section 10.5).
 
 Dagster runs the existing stages for one month, or for several selected months,
 and records what happened. It adds no business logic: every asset is a thin
@@ -29,9 +30,8 @@ are limited, and how an operator diagnoses and retries a failed run.
 | One active run on the shared VM | Queued run coordinator with a limit of 1 (section 7). |
 | See the month and the failed stage in the run | Partition key, tags and asset metadata (section 8). |
 
-Not in scope here: schedules, alerts and the Compose services for the Dagster
-UI and daemon (a later EPIC-06 issue), and any change to the ingestion,
-transform or dbt logic.
+Not in scope: failure alerts (notifications outside the Dagster UI), and any
+change to the ingestion, transform or dbt logic.
 
 
 ## 2. Asset graph
@@ -332,6 +332,17 @@ the `pytest` job.
 
 ### 10.1 Start Dagster
 
+Dagster runs in one of two places:
+
+| Where | How | RustFS reached through |
+|---|---|---|
+| A development machine | `dagster dev` (below) | the SSH tunnel |
+| VM 110 | the Compose services `dagster-webserver` and `dagster-daemon` ("On the VM" below) | the Compose network, `http://rustfs:9000` |
+
+Both use the same code and the same `dagster.yaml` (one run at a time).
+
+**On a development machine**
+
 1. Open the SSH tunnel to RustFS and keep it open (README, "Object storage
    (RustFS)"). Every asset reads or writes the bucket.
 2. Check `.env`: `S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY` and
@@ -357,6 +368,71 @@ If the startup log says `Using temporary directory ... for storage`,
 so the one-run limit is off and the run history is lost on exit. Stop it and set
 the variable first. `dagster dev` also prints a `SupersessionWarning` suggesting
 `dg dev`; it is only a warning.
+
+**On the VM (Compose)**
+
+The services are in the Compose profile `orchestration`, so
+`docker compose up` without it still starts only RustFS. The image is built
+from the checked-out code (`Dockerfile`). Run the commands in the repository
+folder on VM 110.
+
+1. **Once:** in `.env`, set `S3_ACCESS_KEY`, `S3_SECRET_KEY` and `S3_BUCKET`
+   (the same keys and bucket as ingestion), and create the two data folders,
+   owned by the image's user (UID 10002):
+
+   ```bash
+   sudo mkdir -p /srv/cityflow/dagster /srv/cityflow/gold
+   sudo chown 10002:10002 /srv/cityflow/dagster /srv/cityflow/gold
+   ```
+
+   `S3_ENDPOINT_URL` in `.env` is not used here: inside Compose, Dagster reaches
+   RustFS at `http://rustfs:9000`, so no SSH tunnel is needed. Without the S3
+   keys Dagster still starts, but every run fails at stage `publish` or
+   `storage` with an access error.
+2. **Start** (or, after a code change, rebuild and restart) both services:
+
+   ```bash
+   docker compose --profile orchestration up -d --build dagster-webserver dagster-daemon
+   docker compose --profile orchestration ps
+   ```
+
+   Both should become `healthy` within about two minutes. The first build
+   takes several minutes; later builds reuse the installed dependencies unless
+   `pyproject.toml` or `uv.lock` changed.
+3. **Open the UI.** It listens on `127.0.0.1:3000` on the VM only. From a
+   development machine, forward it through SSH and open
+   `http://127.0.0.1:3000` there:
+
+   ```bash
+   ssh -L 3000:127.0.0.1:3000 <user>@cityflow-dev
+   ```
+
+   If port 3000 is busy on the development machine, forward another local port
+   (`-L <port>:127.0.0.1:3000`) and open that one. For access over Tailscale,
+   set `DAGSTER_BIND_IP` in `.env` to the VM's Tailscale IP, never `0.0.0.0`.
+4. **Logs:** `docker compose logs -f dagster-daemon`. Runs execute in the
+   daemon container, so their output is there and in the UI.
+5. **Stop** Dagster, keeping RustFS running:
+
+   ```bash
+   docker compose --profile orchestration stop dagster-webserver dagster-daemon
+   ```
+
+Before a restart or rebuild, check under **Runs** that no run is in progress: a
+restart of `dagster-daemon` stops the run, and it must be retried
+(section 10.6). Run history stays in `/srv/cityflow/dagster` and the Gold
+marts in `/srv/cityflow/gold/cityflow.duckdb`, so both survive restarts and
+rebuilds.
+
+To check a new image on a development machine without RustFS, build it and let
+Dagster load the code (no `.env` needed):
+
+```bash
+docker build -t cityflow-dagster:local .
+docker run --rm cityflow-dagster:local dagster definitions validate -m orchestration.definitions
+```
+
+The last line should be `All code locations passed validation.`
 
 ### 10.2 Run one month, Raw to Gold
 
@@ -438,8 +514,11 @@ a second run next to an active one. It processes at most one month a week; to
 catch up several months at once, use a backfill (section 10.3).
 
 The schedule is **off** until an operator turns it on: **Automation →
-`weekly_new_month` → Start schedule**. It needs the Dagster daemon, which
-`dagster dev` and the Compose service `dagster-daemon` run.
+`weekly_new_month` → Start schedule**, and off again with **Stop schedule**.
+It needs the Dagster daemon, which `dagster dev` and the Compose service
+`dagster-daemon` run. Turn it on in one place only, normally the VM: the
+schedule's state is kept in each place's run history, and two places with it on
+would both start the month.
 
 ### 10.5 Diagnose a failed run
 
@@ -500,8 +579,10 @@ The stage names are the same as in the ingestion and transform CLIs, so
 | `CITYFLOW_SILVER_ROOT` | set by `gold_marts` | Not set by the operator: the asset sets it to `s3://<S3_BUCKET>/silver/nyc_tlc/yellow_taxi` for each run, so Gold reads the bucket the pipeline wrote to |
 | `CITYFLOW_DUCKDB_PATH` | environment, optional | DuckDB file for the marts. Default: the absolute path of `dbt/cityflow.duckdb`, the same file a manual `dbt build` writes. (dbt runs from inside `dbt/`, so the relative default in `profiles.yml` cannot be used.) |
 | `DBT_INDIRECT_SELECTION` | set by `gold_marts` | Not set by the operator: `buildable`, so a run of part of Gold runs only the dbt tests it can (section 8, "Gold in parts") |
-| `DAGSTER_HOME` | environment | **Absolute** path of `orchestration/`, which holds `dagster.yaml`; the run history (`history/`, `logs/`, `schedules/`) is written next to it and ignored by Git |
+| `DAGSTER_HOME` | environment | With `dagster dev`: the **absolute** path of `orchestration/`, which holds `dagster.yaml`; the run history (`history/`, `logs/`, `schedules/`) is written next to it and ignored by Git. In Compose it is set to `/dagster_home`, a volume, with `dagster.yaml` mounted into it |
 | `max_concurrent_runs` | `dagster.yaml` | 1 |
+| `DAGSTER_BIND_IP`, `DAGSTER_PORT` | environment (`.env`), Compose only | Where the UI of the Compose service listens on the VM. Default `127.0.0.1` and `3000` |
+| `CITYFLOW_DATA_DIR` | environment (`.env`), Compose only | On the VM `/srv/cityflow`: run history in `dagster/`, the Gold DuckDB file in `gold/` |
 
 The dbt target is `rustfs` for real runs (set on the `dbt` resource in
 `orchestration/definitions.py`) and `dev` (local Silver files) in tests.
@@ -519,7 +600,7 @@ placeholder default for `CITYFLOW_SILVER_ROOT` ([`gold.md`](gold.md), section 2)
 | 3 | dbt integration | `gold_marts` through `dagster-dbt`, months from published Silver manifests | done |
 | 4 | Run metadata | stage on failure, `cityflow/month` tag, mart row counts, dbt tests as checks | done |
 | 5 | Reruns and backfills | the tests in section 9, the rest of the runbook (section 10) | done |
-| 6 | Schedule, alerts, Compose | next: reruns are now proven safe (section 9) | to do |
+| 6 | Schedule, Compose, runbook | the weekly schedule (section 10.4), the Dagster UI and daemon in Compose and their runbook (section 10.1). Failure alerts were left out: they are not an EPIC-06 acceptance criterion | done |
 
 The partition definition is needed from step 2 in practice (assets are written
 per month from the start), but step 5 is where the rerun guarantees are proven
