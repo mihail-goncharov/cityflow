@@ -232,6 +232,22 @@ Configuration, commands for the fixture, other months, example queries and
 the measured run are in [`docs/gold.md`](docs/gold.md); every metric is defined
 in [`docs/kpi_dictionary.md`](docs/kpi_dictionary.md).
 
+### 8. Dashboard (Streamlit)
+
+Build the Gold marts first (section 7). Then start the dashboard:
+
+```
+uv run python -m streamlit run dashboard/app.py
+```
+
+Open http://localhost:8501. The dashboard reads only the Gold DuckDB file:
+`CITYFLOW_DUCKDB_PATH` if set, otherwise `dbt/cityflow.duckdb`. Without that
+file it starts and says that there is no Gold data yet.
+
+Start it with `python -m streamlit`, not `streamlit` alone: only then is the
+project root on Python's import path, so `app.py` can import the `dashboard`
+package.
+
 ## Tests and coverage
 
 Install development dependencies with `uv sync --locked`, then run:
