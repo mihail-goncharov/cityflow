@@ -216,17 +216,18 @@ CITYFLOW_SILVER_ROOT=s3://<bucket>/silver/nyc_tlc/yellow_taxi \
   uv run --env-file .env dbt build --target rustfs --project-dir dbt --profiles-dir dbt
 ```
 
-dbt reads Silver directly from RustFS and writes three tables to
+dbt reads Silver directly from RustFS and writes four tables to
 `dbt/cityflow.duckdb`: `mart_daily_trips` (per pickup date),
-`mart_hourly_demand` (per date and hour) and `mart_pickup_zone_daily` (per date
-and pickup zone). Every build replaces them from all months in `source_months`
+`mart_hourly_demand` (per date and hour), `mart_pickup_zone_daily` (per date
+and pickup zone) and `fct_trips` (one row per trip, for the dashboard). Every build replaces them from all months in `source_months`
 (default `["2025-01"]`). Open the file read-only to query them; no RustFS
 access is needed for that.
 
 The same build runs on a small fixture without RustFS or credentials, which
-is what the tests and CI use. For January 2025 the build passes all 83 checks
-in about 30 seconds with a peak of about 400 MB of memory, and the marts
-reconcile exactly with Silver (3,251,195 trips).
+is what the tests and CI use. For January and February 2025 the build passes
+all 110 checks in about 16 seconds, and the tables reconcile exactly with
+Silver (6,556,228 trips). Before `fct_trips`, January alone took about 30
+seconds with a peak of about 400 MB of memory.
 
 Configuration, commands for the fixture, other months, example queries and
 the measured run are in [`docs/gold.md`](docs/gold.md); every metric is defined

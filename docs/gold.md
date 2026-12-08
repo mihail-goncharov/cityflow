@@ -1,7 +1,8 @@
 # Gold layer: DuckDB and dbt marts
 
 **Status:** implemented for AB#5. The models, tests and the January 2025
-build described here are in `dbt/` and were run on 2026-11-25.
+build described here are in `dbt/` and were run on 2026-11-25. AB#7 added the
+trip fact table `fct_trips` and the payment type lookup for the dashboard.
 
 Gold turns Silver trips into small, documented tables (marts) for the
 dashboard (EPIC-07). It builds on [`medallion.md`](medallion.md), which defines
@@ -17,17 +18,24 @@ every Silver row is an accepted trip and is counted.
 ```
 Silver Parquet ──► stg_silver_trips ──┬──────────────────────────────► mart_daily_trips
                                       ├──────────────────────────────► mart_hourly_demand
+                                      ├──────────────────────────────► fct_trips
                                       └──► int_trips_with_pickup_zone ──► mart_pickup_zone_daily
 taxi_zone_lookup.csv ──► dim_zone ──────────────┘
+payment_type_lookup.csv ──► dim_payment_type
 ```
+
+`fct_trips` stores zone IDs and payment codes only; a query joins `dim_zone`
+and `dim_payment_type` for the names (section 3).
 
 | dbt folder | Model | Type | Role |
 |---|---|---|---|
 | `models/staging` | `stg_silver_trips` | view | Selects and renames the Silver columns Gold uses, for the configured months. One row per Silver row. No filtering. |
 | `models/staging` | `dim_zone` | view | One row per `LocationID` from the zone lookup seed. |
+| `models/staging` | `dim_payment_type` | view | One row per payment type code from the payment type seed. |
 | `models/intermediate` | `int_trips_with_pickup_zone` | view | Trips joined with the pickup zone on the ID (left join). Used by the zone mart. |
 | `models/marts` | the three marts | table | Aggregates, section 3. |
-| `seeds` | `taxi_zone_lookup` | table | The official TLC zone file, section 4. |
+| `models/marts` | `fct_trips` | table | One row per trip for the dashboard, section 3. |
+| `seeds` | `taxi_zone_lookup`, `payment_type_lookup` | table | The official TLC zone file and payment type codes, section 4. |
 
 - **Silver is a dbt source.** `models/staging/_sources.yml` declares
   `silver.yellow_trips`; its location is a `read_parquet([...])` list with one
@@ -100,8 +108,30 @@ The Silver path for a month is built from the root, in the same layout as
 
 Metric definitions, units and rounding: [`kpi_dictionary.md`](kpi_dictionary.md).
 
+### Trip fact table `fct_trips`
 
-## 4. Taxi zone lookup
+The marts are each summed by one dimension, so they cannot answer a question
+that combines the dashboard's filters, for example cash trips from one zone to
+another in one week: the payment type and the drop-off zone were summed away.
+`fct_trips` keeps **one row per accepted trip**, so any combination of filters
+is a `WHERE` and each chart a `GROUP BY` on it.
+
+| Grain (unique key) | Columns |
+|---|---|
+| `source_month`, `source_row_id` | `pickup_date`, `pickup_hour`, `pickup_location_id`, `dropoff_location_id`, `payment_type`, `trip_distance_miles`, `trip_duration_seconds`, `fare_amount_cents`, `tip_amount_cents`, `total_amount_cents` |
+
+- It is a plain `select` from `stg_silver_trips`: no join, no filter, no
+  `DISTINCT`. Every Silver trip is one row.
+- It stores IDs, not names. Join `dim_zone` on `pickup_location_id` or
+  `dropoff_location_id`, and `dim_payment_type` on `payment_type`, for labels.
+  Unknown zones are `dim_zone.is_unknown_zone`.
+- Only the columns the dashboard filters or measures on are kept. Day of week
+  comes from `pickup_date` in the query (`dayofweek()`).
+- It is a table, so the dashboard reads it from the DuckDB file without RustFS.
+  A dashboard query sums only what it needs, so it never loads all trips.
+
+
+## 4. Lookups: taxi zones and payment types
 
 - **Source:** `https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv`
   (`dataset.md`).
@@ -117,6 +147,13 @@ Metric definitions, units and rounding: [`kpi_dictionary.md`](kpi_dictionary.md)
 - **Joins use the ID.** Zone names are not unique (`dataset.md`), so they are
   never used as a join key.
 
+**Payment types.** `dbt/seeds/payment_type_lookup.csv` holds the seven codes of
+the TLC data dictionary (`dataset.md`): 0 Flex Fare trip, 1 Credit card,
+2 Cash, 3 No charge, 4 Dispute, 5 Unknown, 6 Voided trip. `dim_payment_type`
+has `payment_type` (unique, not null) and `payment_type_name` (unique, not
+null). A trip with a code that is not in the lookup fails the build, so a new
+TLC code shows up as an error, not as a nameless group on the dashboard.
+
 
 ## 5. Tests
 
@@ -126,10 +163,13 @@ Metric definitions, units and rounding: [`kpi_dictionary.md`](kpi_dictionary.md)
 | Staging keeps every Silver row once | `not_null` on every column; singular test `stg_silver_trips_unique_row_id`: `(source_month, source_row_id)` is unique |
 | `dim_zone.location_id` is unique, and 264 and 265 exist with their TLC labels | `unique` / `not_null`; singular test `dim_zone_unknown_zone_labels` |
 | Every trip's pickup ID has a zone | `relationships` test from `stg_silver_trips` to `dim_zone`. A missing match fails the build instead of disappearing (checked with the `invalid_zone` fixture). |
+| Every trip's drop-off ID and payment type have a label | `relationships` tests from `stg_silver_trips` to `dim_zone` and `dim_payment_type`; `unique` / `not_null` on both columns of `dim_payment_type` |
+| `fct_trips` keeps every trip once | `not_null` on every column; singular test `fct_trips_unique_key`: `(source_month, source_row_id)` is unique |
 | Joins keep the trip count | Singular test `int_trips_with_pickup_zone_keeps_trip_count`: row count of `int_trips_with_pickup_zone` equals `stg_silver_trips` |
 | Each mart reconciles with Silver | Singular tests `mart_*_reconciles_with_silver`: per `source_month`, `sum(trip_count)` equals the Silver row count and each exposed money total equals the Silver sum. Silver is read straight from the Parquet files, not through staging. |
+| `fct_trips` reconciles with Silver | Singular test `fct_trips_reconciles_with_silver`: per `source_month`, the row count and the sums of fare, tip and total charged equal Silver's, read straight from the Parquet files |
 | Exact metric values | dbt unit tests (`models/marts/_unit_tests.yml`, `models/intermediate/_unit_tests.yml`): duplicate-looking trips, a negative total, rounding of every average including the 1,000.5 tie, unknown zones 264 and 265, a join on the ID where two zones share a name, a trip whose zone is missing, and empty input |
-| Rebuilding is repeatable | `tests/integration/test_gold_rebuild.py` (pytest): builds the fixture twice and compares the marts; then builds an empty fixture into the same database and checks that no row is left over |
+| Rebuilding is repeatable | `tests/integration/test_gold_rebuild.py` (pytest): builds the fixture twice and compares the marts and `fct_trips`; then builds an empty fixture into the same database and checks that no row is left over |
 
 The marts only group by Silver's `pickup_date` and `pickup_hour`, so a unit test
 cannot show which date a cross-midnight trip belongs to. That is checked on
@@ -233,10 +273,10 @@ on every build (section 6).
 
 | Object | Type | Query it? |
 |---|---|---|
-| `mart_daily_trips`, `mart_hourly_demand`, `mart_pickup_zone_daily` | table | **Yes.** This is the interface. The tables hold their data, so the file can be queried with nothing else: no RustFS, no credentials, no dbt. |
-| `taxi_zone_lookup` | table | Yes, but join to `dim_zone` labels through the marts instead. |
+| `mart_daily_trips`, `mart_hourly_demand`, `mart_pickup_zone_daily`, `fct_trips` | table | **Yes.** This is the interface. The tables hold their data, so the file can be queried with nothing else: no RustFS, no credentials, no dbt. |
+| `taxi_zone_lookup`, `payment_type_lookup` | table | Yes, but use `dim_zone` and `dim_payment_type`, which have the Gold column names. |
 | `stg_silver_trips`, `int_trips_with_pickup_zone` | view | No. They read Silver whenever they are queried, so after a `rustfs` build they need the tunnel and the `S3_*` variables. |
-| `dim_zone` | view | Possible (it reads the seed table), but the zone mart already carries the zone labels. |
+| `dim_zone`, `dim_payment_type` | view | Yes, to label `fct_trips` (they read only the seed tables). The zone mart already carries the zone labels. |
 
 - Open the file **read-only** (`read_only=True` in Python, `-readonly` in the
   DuckDB CLI). DuckDB lets only one process write to a file, and a build
@@ -271,7 +311,7 @@ CITYFLOW_DUCKDB_PATH=dbt/target/fixture.duckdb \
   uv run dbt build --project-dir dbt --profiles-dir dbt
 ```
 
-It ends with `Done. PASS=83 WARN=0 ERROR=0`. `dbt/target/` is ignored by Git
+It ends with `Done. PASS=110 WARN=0 ERROR=0`. `dbt/target/` is ignored by Git
 and is removed by `dbt clean`.
 
 **Build January 2025 from RustFS.** Open the SSH tunnel (README, section 4)
@@ -409,9 +449,9 @@ group by source_month;
 | 2025-01 | 3,251,195 | 5,836,819,199 | 8,718,399,248 |
 
 
-## 11. Observed January 2025 build
+## 11. Observed builds
 
-Measured on 2026-11-25 on a Windows development machine, reading Silver from
+**January 2025** (AB#5). Measured on 2026-11-25 on a Windows development machine, reading Silver from
 RustFS through the SSH tunnel (section 7), like `medallion.md` section 9.1. It
 was not measured on the VM itself.
 
@@ -435,3 +475,17 @@ was not measured on the VM itself.
 - The build reads Silver many times (the staging views are read by each model
   and test that uses them), and still takes about 30 seconds, because DuckDB
   fetches only the columns each query needs.
+
+**With `fct_trips`, January and February 2025** (2026-12-08, the same Windows
+machine, Gold run from the Dagster UI through the SSH tunnel; peak memory was
+not measured):
+
+| Measure | Value |
+|---|---|
+| Result | 110 of 110 pass (100 tests, 10 models and seeds) |
+| Runtime | 16.0 s for `dbt build`, of which 8.0 s for `fct_trips`; 25.8 s for the whole Gold step in Dagster |
+| Rows | `fct_trips` 6,556,228 (3,251,195 + 3,305,033, the Silver row counts of the two months); the marts 59, 1,416 and 13,866 |
+| Output | `dbt/cityflow.duckdb`, 110 MB, almost all of it `fct_trips` (the marts alone were 2.4 MB for one month) |
+
+- Card trips carry all the tips, and cash trips have a tip total of exactly 0,
+  as the KPI dictionary says (cash tips are not recorded).

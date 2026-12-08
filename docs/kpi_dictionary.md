@@ -40,6 +40,7 @@ All metrics are computed from Silver ([`medallion.md`](medallion.md), section
 |---|---|---|
 | **Metered fare** | `fare_amount_cents` | The time-and-distance fare calculated by the meter. Excludes surcharges, taxes, tolls and tips. |
 | **Total charged** | `total_amount_cents` | Everything charged to the passenger: fare, surcharges, taxes, tolls and card tips. |
+| **Tip** | `tip_amount_cents` | The tip recorded by the meter. Card tips only: a cash trip shows 0 even if the passenger tipped. |
 
 - Neither is **net revenue or profit**. They are amounts charged to passengers,
   before driver pay, fees and costs, which the data does not contain. They must
@@ -146,5 +147,18 @@ For each month in the build, these must hold (tested, `gold.md` section 5):
 - `sum(total_fare_cents)` of each mart = `sum(fare_amount_cents)` of Silver.
 - `sum(total_charged_cents)` of `mart_daily_trips` =
   `sum(total_amount_cents)` of Silver.
+- `fct_trips` has one row per Silver row, and its sums of
+  `fare_amount_cents`, `tip_amount_cents` and `total_amount_cents` equal
+  Silver's.
 
 Averages are not reconciled, because rounding makes them inexact by design.
+
+
+## 6. Trip fact table
+
+`fct_trips` ([`gold.md`](gold.md), section 3) holds no metrics: it has one row
+per trip with the input columns above, at trip grain. The dashboard computes
+its KPIs from it with the filters applied, using the same inputs and rules as
+sections 1 to 3 (money in integer cents, unknown zones included unless
+filtered out, averages from totals). Dashboard KPIs that are not defined in
+section 3 yet, such as the average tip, are added here with the dashboard.
