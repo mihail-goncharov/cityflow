@@ -145,7 +145,12 @@ MARCH_TRIPS = [
     trip(**at(datetime(2025, 3, 5, 12, 0))),
     trip(**at(datetime(2025, 3, 6, 12, 0)), fare_amount=-1.0),
 ]
-GOLD_WITHOUT_SILVER = [AssetKey("taxi_zone_lookup"), AssetKey("dim_zone")]
+GOLD_WITHOUT_SILVER = [
+    AssetKey("taxi_zone_lookup"),
+    AssetKey("dim_zone"),
+    AssetKey("payment_type_lookup"),
+    AssetKey("dim_payment_type"),
+]
 
 
 def test_a_two_month_backfill_leaves_other_months_unchanged(pipeline):

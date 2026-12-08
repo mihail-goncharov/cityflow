@@ -12,3 +12,12 @@ seeds:
         Borough: varchar
         Zone: varchar
         service_zone: varchar
+
+  - name: payment_type_lookup
+    description: >
+      TLC payment type codes and their names, from the TLC Yellow Taxi data
+      dictionary (docs/dataset.md). One row per code, 0 to 6.
+    config:
+      column_types:
+        payment_type: integer
+        payment_type_name: varchar

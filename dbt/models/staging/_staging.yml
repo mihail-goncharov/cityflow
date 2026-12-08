@@ -34,6 +34,22 @@ models:
         data_tests:
           - not_null
 
+  - name: dim_payment_type
+    description: >
+      One row per TLC payment type code, from the committed
+      payment_type_lookup seed. Join on payment_type.
+    columns:
+      - name: payment_type
+        description: TLC payment type code, 0 to 6. The key of this table.
+        data_tests:
+          - unique
+          - not_null
+      - name: payment_type_name
+        description: Name of the payment type, for example "Credit card" or "Cash".
+        data_tests:
+          - unique
+          - not_null
+
   - name: stg_silver_trips
     description: >
       Silver trips for the months in source_months, with the columns Gold uses
@@ -100,9 +116,15 @@ models:
       - name: payment_type
         description: >
           TLC payment type code: 0 Flex Fare trip, 1 Credit card, 2 Cash,
-          3 No charge, 4 Dispute, 5 Unknown, 6 Voided trip.
+          3 No charge, 4 Dispute, 5 Unknown, 6 Voided trip. Join to
+          dim_payment_type for the name.
         data_tests:
           - not_null
+          # A new TLC code fails the build instead of showing up without a name.
+          - relationships:
+              arguments:
+                to: ref('dim_payment_type')
+                field: payment_type
       - name: trip_distance_miles
         description: Trip distance in miles, as reported by the taximeter.
         data_tests:
