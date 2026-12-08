@@ -81,6 +81,28 @@ models:
         description: True when the pickup zone is 264 (Unknown) or 265 (Outside of NYC).
         data_tests:
           - not_null
+      - name: dropoff_location_id
+        description: >
+          Drop-off TLC taxi zone ID (Silver DOLocationID). Join to dim_zone on
+          this ID, never on zone names.
+        data_tests:
+          - not_null
+          # As for pickups: a trip whose zone is missing from the lookup fails
+          # the build instead of disappearing from a drop-off zone ranking.
+          - relationships:
+              arguments:
+                to: ref('dim_zone')
+                field: location_id
+      - name: is_unknown_dropoff_zone
+        description: True when the drop-off zone is 264 (Unknown) or 265 (Outside of NYC).
+        data_tests:
+          - not_null
+      - name: payment_type
+        description: >
+          TLC payment type code: 0 Flex Fare trip, 1 Credit card, 2 Cash,
+          3 No charge, 4 Dispute, 5 Unknown, 6 Voided trip.
+        data_tests:
+          - not_null
       - name: trip_distance_miles
         description: Trip distance in miles, as reported by the taximeter.
         data_tests:
@@ -91,6 +113,12 @@ models:
           - not_null
       - name: fare_amount_cents
         description: Metered fare in integer US cents. Never null.
+        data_tests:
+          - not_null
+      - name: tip_amount_cents
+        description: >
+          Tip in integer US cents. Recorded for card payments only: cash tips
+          are not in the data, so a cash trip shows 0.
         data_tests:
           - not_null
       - name: total_amount_cents

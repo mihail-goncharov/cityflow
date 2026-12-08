@@ -26,8 +26,12 @@ select
     pickup_hour,
     PULocationID AS pickup_location_id,
     is_unknown_pickup_zone,
+    DOLocationID AS dropoff_location_id,
+    is_unknown_dropoff_zone,
+    payment_type,
     trip_distance AS trip_distance_miles,
     trip_duration_seconds,
     fare_amount_cents,
+    tip_amount_cents,
     total_amount_cents
 from silver
