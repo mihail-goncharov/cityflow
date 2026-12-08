@@ -14,8 +14,9 @@ from cityflow.transform.layers import DATASET_PATH
 SILVER_PREFIX = f"silver/{DATASET_PATH}/"
 MANIFEST_FILENAME = "manifest.json"
 
-# The three Gold marts (docs/gold.md), whose row counts each build records.
-MARTS = ("mart_daily_trips", "mart_hourly_demand", "mart_pickup_zone_daily")
+# The Gold tables whose row counts each build records (docs/gold.md): the three
+# marts and the trip fact table the dashboard queries.
+MARTS = ("mart_daily_trips", "mart_hourly_demand", "mart_pickup_zone_daily", "fct_trips")
 
 
 def published_silver_months(storage: S3StorageAdapter) -> list[str]:

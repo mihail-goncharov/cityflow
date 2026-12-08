@@ -23,13 +23,16 @@ MART_KEYS = {
     "mart_daily_trips": ["pickup_date"],
     "mart_hourly_demand": ["pickup_date", "pickup_hour"],
     "mart_pickup_zone_daily": ["pickup_date", "pickup_location_id"],
+    "fct_trips": ["source_month", "source_row_id"],
 }
 # Rows per mart for the nine fixture trips, counted by hand from docs/gold.md
-# section 5: two dates, five date-and-hour pairs, five date-and-zone pairs.
+# section 5: two dates, five date-and-hour pairs, five date-and-zone pairs, and
+# one fact row per trip.
 FIXTURE_ROWS = {
     "mart_daily_trips": 2,
     "mart_hourly_demand": 5,
     "mart_pickup_zone_daily": 5,
+    "fct_trips": 9,
 }
 
 

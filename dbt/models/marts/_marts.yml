@@ -141,3 +141,66 @@ models:
         description: Average trip duration in seconds, rounded to 1 decimal.
         data_tests:
           - not_null
+
+  - name: fct_trips
+    description: >
+      One row per accepted trip (docs/gold.md section 3), the table the
+      dashboard queries: any combination of date, zone and payment type
+      filters is a WHERE on it. Every Silver trip is one row; identical-looking
+      trips are separate rows. Names are not stored: join dim_zone on the
+      location IDs and dim_payment_type on payment_type. Fare, tip and total
+      charged are amounts charged to passengers, not revenue or profit; cash
+      tips are not recorded. Metric definitions: docs/kpi_dictionary.md.
+    columns:
+      - name: source_month
+        description: Month the trip was ingested for, YYYY-MM. Part of the key.
+        data_tests:
+          - not_null
+      - name: source_row_id
+        description: >
+          Zero-based position of the row in the Raw file. Part of the key:
+          together with source_month it identifies a trip across all layers.
+        data_tests:
+          - not_null
+      - name: pickup_date
+        description: Pickup date in New York local time, as computed by Silver.
+        data_tests:
+          - not_null
+      - name: pickup_hour
+        description: Pickup hour, 0 to 23, as computed by Silver.
+        data_tests:
+          - not_null
+      - name: pickup_location_id
+        description: Pickup TLC taxi zone ID. Join to dim_zone on location_id.
+        data_tests:
+          - not_null
+      - name: dropoff_location_id
+        description: Drop-off TLC taxi zone ID. Join to dim_zone on location_id.
+        data_tests:
+          - not_null
+      - name: payment_type
+        description: TLC payment type code, 0 to 6. Join to dim_payment_type for the name.
+        data_tests:
+          - not_null
+      - name: trip_distance_miles
+        description: Trip distance in miles, as reported by the taximeter.
+        data_tests:
+          - not_null
+      - name: trip_duration_seconds
+        description: Dropoff time minus pickup time, in whole seconds.
+        data_tests:
+          - not_null
+      - name: fare_amount_cents
+        description: Metered fare in integer US cents. Not revenue.
+        data_tests:
+          - not_null
+      - name: tip_amount_cents
+        description: Tip in integer US cents. Card tips only; a cash trip shows 0.
+        data_tests:
+          - not_null
+      - name: total_amount_cents
+        description: >
+          Total amount charged to the passenger in integer US cents. Not
+          revenue; excludes cash tips; can be negative.
+        data_tests:
+          - not_null
