@@ -5,6 +5,7 @@ import streamlit as st
 from cityflow.dashboard import queries
 from cityflow.dashboard.config import load_settings
 from cityflow.dashboard.data import GoldUnavailable
+from cityflow.dashboard.sidebar import render_filters
 
 NO_TRIPS = "Gold has no trips yet. Build Gold from at least one published Silver month."
 
@@ -15,18 +16,17 @@ def main() -> None:
     st.title(settings.title)
     st.caption("NYC Yellow Taxi trips from Gold layer")
 
-    with st.sidebar:
-        st.header("Filters")
-        st.caption("Filters come in a later step.")
-
     # Gold is missing, being rebuilt or out of date: say so instead of a traceback.
     try:
         period = queries.date_range(settings.duckdb_path)
+        if period is None:
+            st.info(NO_TRIPS)
+            return
+        # The filters need Gold's period for the date range, so they come after it.
+        # The KPIs and charts (later steps) use the Filters it returns.
+        render_filters(settings.duckdb_path, period)
     except GoldUnavailable as error:
         st.warning(str(error))
-        return
-    if period is None:
-        st.info(NO_TRIPS)
         return
     first, last = period
     st.success(

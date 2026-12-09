@@ -50,6 +50,7 @@ never loads all trips into Python.
 | `src/cityflow/dashboard/config.py` | Settings from the environment. |
 | `src/cityflow/dashboard/data.py` | `run_query`: one read-only query on the Gold file, and `GoldUnavailable` (section 4). |
 | `src/cityflow/dashboard/filters.py` | `Filters` and `where_clause` (section 4). |
+| `src/cityflow/dashboard/sidebar.py` | The filter widgets and the reset button; returns a `Filters` (section 4). |
 | `src/cityflow/dashboard/queries.py` | Cached Gold queries (section 5): `date_range`, `zones`, `payment_types`. |
 
 
@@ -77,6 +78,15 @@ list, so a filter means the same thing on every KPI and chart:
 - A filter that matches nothing gives an empty result, not an error.
 - The columns are unqualified. `dim_payment_type` also has `payment_type`, so a
   query that joins a `dim_*` table filters `fct_trips` in a CTE first.
+
+**The sidebar** (`sidebar.py`) offers what Gold holds: the dates between its
+first and last pickup date, every TLC zone for pickup and drop-off, and every
+payment type. Zones are labelled "Zone (Borough)"; zone names are not unique,
+so a label two zones share gets the ID added ("Corona (Queens) #56"). While a
+date range is half picked, the filter is "from the start date on". **Reset
+filters** forgets every choice in an `on_click` callback, which runs before the
+widgets are drawn again: Streamlit does not allow changing a widget's state
+after it is drawn.
 
 
 ## 5. Caching

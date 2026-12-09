@@ -10,6 +10,7 @@ from cityflow.dashboard import app as app_module
 from cityflow.dashboard.app import NO_TRIPS
 from cityflow.dashboard.config import Settings
 from cityflow.dashboard.data import GOLD_OUTDATED, NO_GOLD
+from tests.dashboard_gold import build_gold
 
 # The page file itself; importing app.py runs nothing (it runs only as __main__).
 APP = Path(app_module.__file__)
@@ -20,15 +21,6 @@ def empty_cache():
     st.cache_data.clear()
     yield
     st.cache_data.clear()
-
-
-def build_gold(database: Path, pickup_dates: list[date]) -> None:
-    """A Gold file with only the column the page reads so far."""
-    connection = duckdb.connect(str(database))
-    connection.execute("create table fct_trips (pickup_date date)")
-    for pickup_date in pickup_dates:
-        connection.execute("insert into fct_trips values (?)", [pickup_date])
-    connection.close()
 
 
 def run_app(monkeypatch, database: Path) -> AppTest:
