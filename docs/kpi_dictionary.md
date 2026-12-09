@@ -1,8 +1,9 @@
 # KPI dictionary
 
-**Status:** implemented for AB#5. Every metric in the Gold marts
-([`gold.md`](gold.md), section 3) is defined here. A metric that is not in this
-document must not appear in a mart.
+**Status:** implemented for AB#5; the dashboard KPIs (section 6) were added for
+AB#7. Every metric in the Gold marts ([`gold.md`](gold.md), section 3) and on
+the dashboard is defined here. A metric that is not in this document must not
+appear in a mart or on the dashboard.
 
 All metrics are computed from Silver ([`medallion.md`](medallion.md), section
 4), so every counted trip has already passed the quality rules.
@@ -154,11 +155,45 @@ For each month in the build, these must hold (tested, `gold.md` section 5):
 Averages are not reconciled, because rounding makes them inexact by design.
 
 
-## 6. Trip fact table
+## 6. Dashboard KPIs
 
 `fct_trips` ([`gold.md`](gold.md), section 3) holds no metrics: it has one row
-per trip with the input columns above, at trip grain. The dashboard computes
-its KPIs from it with the filters applied, using the same inputs and rules as
-sections 1 to 3 (money in integer cents, unknown zones included unless
-filtered out, averages from totals). Dashboard KPIs that are not defined in
-section 3 yet, such as the average tip, are added here with the dashboard.
+per trip at trip grain. The dashboard ([`dashboard.md`](dashboard.md)) computes
+these six KPIs from it, over the trips that match the sidebar filters, with the
+rules of sections 1 and 2 (money summed in integer cents, unknown zones
+included unless filtered out, averages from totals).
+
+| KPI (label on the page) | SQL over the filtered trips | Unit, rounding | Notes |
+|---|---|---|---|
+| **Trips** | `count(*)` | trips | |
+| **Total charged** | `sum(total_amount_cents)` | US cents, shown in dollars | The issue's "total revenue". Not revenue (section 2): excludes cash tips, can include negative adjustments. The page says so next to the value. |
+| **Average distance** | `avg(trip_distance_miles)` | miles, 2 decimals | |
+| **Average duration** | `avg(trip_duration_seconds)` | seconds, shown in minutes with 1 decimal | |
+| **Average fare** | `sum(fare_amount_cents) / count(*)` | whole cents, half away from zero, as `avg_fare_cents` (section 3) | Metered fare only. |
+| **Average card tip** | `sum(tip_amount_cents) / count(*)` over the trips with `payment_type = 1` (credit card) | whole cents, half away from zero | Card trips only, see below. No value when the filters leave no card trip. |
+
+**Why "Total charged" and not "revenue".** `total_amount` is what passengers
+were charged, before driver pay, fees and costs, and without cash tips. Section
+2 forbids labelling it revenue, so the page uses "Total charged" for the
+issue's "total revenue", and the charts that the issue calls revenue (revenue
+trend, revenue by payment type) use the same measure and label.
+
+**Why the tip is averaged over card trips.** TLC records tips only for card
+payments: a cash trip always has a tip of 0. Averaging over all trips mixes
+those zeros in and looks like a real average when it is not. Measured on
+January and February 2025:
+
+| Payment type | Trips | Average tip | Trips with a tip |
+|---|---|---|---|
+| 1 Credit card | 4,735,111 | $4.08 | 94.2% |
+| 0 Flex Fare trip | 1,041,509 | $0.45 | 10.4% |
+| 2 Cash | 685,403 | $0.00 | 0.0% |
+| 3, 4 No charge, Dispute | 94,205 | $0.01 to $0.02 | 0.1% |
+
+Over all trips the average would be $3.02. Flex Fare trips (code 0) are left
+out too: the payment method of a Flex Fare trip is not recorded, and only
+10.4% of them have a tip.
+
+**Empty result.** When the filters match no trip, the page shows "No trips
+match these filters" instead of the KPIs; no average is computed from zero
+trips.
