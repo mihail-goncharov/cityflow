@@ -1,5 +1,6 @@
-# Only what the Dagster image needs is copied (see Dockerfile). This keeps
-# secrets, data and local run history out of the image and the build context.
+# Both images (Dockerfile for Dagster, infra/docker/dashboard.Dockerfile)
+# copy only what they need. This keeps secrets, data and local run history out
+# of the images and the build context.
 .env
 .env.*
 .git/
