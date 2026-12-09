@@ -75,7 +75,7 @@ flowchart LR
 | CI/CD | Forgejo Actions, GitHub Actions | Implemented |
 | Local infrastructure | Docker Compose | Implemented |
 | Analytics and modeling | DuckDB, dbt | Planned |
-| Orchestration | Dagster | Planned |
+| Orchestration | Dagster | In progress |
 | Dashboard | Streamlit, Plotly | Planned |
 
 ## Reliability
@@ -131,6 +131,19 @@ together with its `manifest.json`.
 
 A local RustFS setup is in preparation.
 
+### Dagster
+
+Set `DAGSTER_HOME` in `.env` to the absolute path of the repository's
+`orchestration/` folder. Its `dagster.yaml` limits Dagster to one run at a
+time, and the code location refuses to load without it (`DagsterHomeError`).
+
+```bash
+uv run --locked --env-file .env dagster dev
+```
+
+The UI opens at http://localhost:3000. Assets are added in the next issues; see
+[the orchestration design](/docs/orchestration.md).
+
 ## Results: January 2025
 
 Profiling with `profile_data.py`:
@@ -161,7 +174,7 @@ Target: an end-to-end demo by 11 December 2026.
 | CI quality gates | Done |
 | Bronze/Silver transformations | In progress |
 | Gold analytical marts | Planned |
-| Orchestration with Dagster | Planned |
+| Orchestration with Dagster | In progress |
 | Dashboard with Streamlit | Planned |
 | Access control, backup, monitoring and deployment | Planned |
 
@@ -170,6 +183,8 @@ Target: an end-to-end demo by 11 December 2026.
 ```
 src/cityflow/ingestion/   CLI, pipeline, download, validate, publish, manifest
 src/cityflow/storage/     S3 adapter over boto3
+src/cityflow/orchestration/   Dagster code location
+orchestration/            DAGSTER_HOME: dagster.yaml (run limit) and run history
 src/cityflow/profile_data.py   dataset profiling
 tests/unit/               one test module per source module
 tests/integration/        Gitleaks scan; real RustFS test (opt-in)
@@ -186,6 +201,8 @@ compose.yaml              RustFS service (Docker Compose)
 - [Dataset](/docs/dataset.md): columns, volume and known limitations.
 - [Data quality findings](/docs/data_quality_findings.md): problems found in
   January 2025 and how they are handled.
+- [Orchestration](/docs/orchestration.md): Dagster design, partitions, reruns
+  and `DAGSTER_HOME` setup.
 - [CI/CD setup](/docs/ci-cd-setup.md): pipeline and security checks.
 
 ## Data source and credits
