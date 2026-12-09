@@ -2,7 +2,9 @@
 
 **Status:** in progress for AB#7. The application frame, the data access
 layer, the sidebar filters, the KPIs, the charts and the pipeline status page
-are implemented; the Docker service comes next (section 11).
+are implemented, and it runs locally or as a Docker Compose service
+(section 11). Screenshots and the check on the development server come next
+(section 12).
 
 The dashboard is a Streamlit application in the `cityflow.dashboard` package
 (`src/cityflow/dashboard/`). It reads **only Gold**
@@ -15,6 +17,8 @@ Bronze, Silver or RustFS, so it needs no S3 credentials.
 ```bash
 uv run streamlit run src/cityflow/dashboard/app.py
 ```
+
+In Docker, see section 11.
 
 Open http://localhost:8501. Build Gold first (README, section 7, or a Gold run
 in Dagster, [`orchestration.md`](orchestration.md)). `uv sync` installs the
@@ -237,8 +241,86 @@ only the columns it is about:
 | `tests/unit/test_dashboard_status.py` | The status queries (UTC time, rejected share, rules summed over months, an empty month), the rules chart, and the status page: cards, table and chart, no rejections, no build row, and Gold without the status tables |
 
 
-## 11. Next steps
+## 11. Docker
+
+The dashboard has its own image, `infra/docker/dashboard.Dockerfile`, and its
+own Compose service, `dashboard`, in the profile `dashboard`. So
+`docker compose up` without the profile still starts only RustFS, and the
+dashboard starts and stops independently of Dagster.
+
+| Setting | Value | Why |
+|---|---|---|
+| Gold | `${CITYFLOW_DATA_DIR}/gold` mounted at `/gold`, **read-only** | The folder Dagster writes Gold to. The dashboard only reads it. The folder is mounted, not the file: a Gold build replaces the file, and a file mount would keep showing the old one. |
+| `CITYFLOW_DUCKDB_PATH` | `/gold/cityflow.duckdb` | The same file the Dagster services build. |
+| S3 keys, RustFS | none | The dashboard reads only Gold (section 2), so it gets no credentials and does not wait for RustFS. |
+| Port | `${DASHBOARD_BIND_IP:-127.0.0.1}:${DASHBOARD_PORT:-8501}` | Localhost only by default, like RustFS and Dagster. |
+| Health check | `GET http://127.0.0.1:8501/_stcore/health` every 30 s, from Python (the slim image has no curl) | Asks whether Streamlit answers, not whether Gold exists: without Gold the page shows a message (section 6), and restarting the container would not help. |
+| User | UID 10003, no root; `no-new-privileges` | Gold files are readable by all (0644), so the dashboard needs no ownership of the Gold folder. |
+| Memory | `mem_limit: 1g` | 329 MB measured after the KPIs over 6.5 million trips. |
+
+The image runs Streamlit headless on `0.0.0.0:8501`, sends no usage
+statistics, does not look up the machine's public IP at start
+(`browser.serverAddress=localhost`) and does not watch its files for a reload.
+
+**On a development machine.** With Gold in `.local/data/gold/cityflow.duckdb`
+(the Dagster services write it there, or copy `dbt/cityflow.duckdb`):
+
+```bash
+docker compose --profile dashboard up -d --build dashboard
+docker compose --profile dashboard ps        # healthy within about 30 s
+```
+
+Open http://127.0.0.1:8501.
+
+**On the VM.** Run the commands in the repository folder on VM 110. Gold is
+`/srv/cityflow/gold/cityflow.duckdb`, which the Dagster services build
+([`orchestration.md`](orchestration.md), section 10); no new folder and no
+`.env` keys are needed.
+
+1. **Start** (or, after a code change, rebuild and restart):
+
+   ```bash
+   docker compose --profile dashboard up -d --build dashboard
+   docker compose --profile dashboard ps
+   ```
+
+2. **Open it.** It listens on `127.0.0.1:8501` on the VM only. From a
+   development machine, forward it through SSH and open
+   `http://127.0.0.1:8501` there:
+
+   ```bash
+   ssh -L 8501:127.0.0.1:8501 <user>@cityflow-dev
+   ```
+
+   If port 8501 is busy (a local dashboard), forward another local port
+   (`-L <port>:127.0.0.1:8501`). For access over Tailscale, set
+   `DASHBOARD_BIND_IP` in `.env` to the VM's Tailscale IP, never `0.0.0.0`.
+   One tunnel can forward Dagster and the dashboard together:
+   `ssh -L 3000:127.0.0.1:3000 -L 8501:127.0.0.1:8501 <user>@cityflow-dev`.
+3. **Logs:** `docker compose logs -f dashboard`.
+4. **Stop** the dashboard, keeping RustFS and Dagster running:
+
+   ```bash
+   docker compose --profile dashboard stop dashboard
+   ```
+
+A Gold build in Dagster needs no dashboard restart: the next page run reads the
+new file and the cache misses (section 5). While the build writes the file, the
+page shows the "Gold cannot be opened right now" message for a moment.
+
+Checked on a development machine (Docker 29.8): the container becomes
+`healthy`; both pages show data; writing to `/gold` fails with "Read-only file
+system"; with no Gold file the page shows "No Gold data yet" and the container
+stays healthy; a Gold file copied in while it runs is shown at once.
+
+**Image size.** The image is 3.69 GB, because the project has one dependency
+list: Dagster and dbt are installed too, though the dashboard does not use
+them. A separate dependency group for the dashboard would make it much
+smaller, at the cost of changing the Dagster image and the lock file.
+
+
+## 12. Next steps
 
 | Step | Issue task |
 |---|---|
-| Docker image, Compose service, screenshots | 7.7 |
+| Run the dashboard service on the development server, add screenshots | 7.7 |

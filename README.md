@@ -249,7 +249,17 @@ Open http://localhost:8501. The dashboard reads only the Gold DuckDB file:
 period Gold covers, or a message when Gold is missing, being rebuilt or out of
 date. It has two pages: **Trips** (KPIs and charts with filters) and
 **Pipeline status** (the last successful Gold build and the quality of each
-month). Data access, caching and the messages are in
+month).
+
+In Docker, next to the Dagster services, with Gold mounted read-only:
+
+```
+docker compose --profile dashboard up -d --build dashboard
+```
+
+It listens on `127.0.0.1:8501`; on the VM, open it through
+`ssh -L 8501:127.0.0.1:8501 <user>@cityflow-dev`. Data access, caching, the
+messages and the Docker service are in
 [`docs/dashboard.md`](docs/dashboard.md).
 
 ## Tests and coverage
@@ -403,5 +413,5 @@ evening rush hour.
 - [`docs/kpi_dictionary.md`](docs/kpi_dictionary.md): every Gold metric, with
   its SQL, unit, grain, rounding and limitations.
 - [`docs/dashboard.md`](docs/dashboard.md): the Streamlit dashboard, covering
-  how to run it, what it reads, data access, caching, its messages and the
-  pipeline status page.
+  how to run it, what it reads, data access, caching, its messages, the
+  pipeline status page and the Docker service.
