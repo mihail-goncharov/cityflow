@@ -15,10 +15,8 @@ layered object storage, data quality rules, analytical marts and a
 dashboard. It is designed to run consistently on a laptop, a Proxmox
 homelab or a cloud VM.
 
-Ingestion, the Bronze/Silver/Quarantine layers, the Gold marts and Dagster
-orchestration are complete: one month goes from the TLC source to analytical
-tables, safely and repeatably, and reruns or backfills give the same result.
-The dashboard is in progress.
+Ingestion, data cleaning, the analytical marts and Dagster orchestration are
+complete; the dashboard is in progress.
 
 Built during a mentored internship (October to December 2026). Development
 happens on a self-hosted Forgejo; this repository is a read-only mirror.
@@ -62,9 +60,9 @@ flowchart LR
 | Download | Streams the month's file from the TLC source; retries transient errors |
 | Validate | Checks the file against the raw data contract before anything is uploaded |
 | Publish | Uploads the unchanged file with a `manifest.json` and verifies what was stored |
-| Transform | Splits the month into Bronze, Silver and Quarantine with data quality rules |
-| Gold | Builds daily, hourly, pickup zone and trip-level marts with dbt in DuckDB |
-| Orchestrate | Dagster runs the stages per month, retries and backfills, one run at a time |
+| Transform | Cleans the month: valid trips go to Silver, rejected ones to Quarantine with the reason |
+| Gold | Builds analytical tables (daily, hourly, by pickup zone) with dbt and DuckDB |
+| Orchestrate | Dagster runs all stages for a month, on a schedule or on demand |
 
 ## Tech stack
 
@@ -94,13 +92,12 @@ flowchart LR
   downloaded file.
 - **No bad data in storage:** every file is validated against a data contract
   before upload, and raw bytes are never modified.
-- **No rows lost:** every row of a month ends up in Silver or in Quarantine
-  with the rule it failed, and `accepted + rejected = input` is checked before
-  anything is uploaded.
-- **Deterministic marts:** Gold is rebuilt from all published months, so a
-  rerun, retry or backfill gives the same tables with no duplicates.
-- **One run at a time:** Dagster queues runs (`max_concurrent_runs: 1`), so two
-  months never compete for memory or the DuckDB file.
+- **No rows lost:** every trip ends up either in Silver or in Quarantine with
+  the reason it was rejected; the counts are checked before upload.
+- **Same tables every time:** Gold is rebuilt from all published months, so a
+  rerun or a retry never creates duplicates.
+- **One run at a time:** Dagster queues runs, so two months never compete for
+  memory or the database file.
 
 ## Quick start
 
@@ -117,12 +114,19 @@ uv run pytest -q
 The tests use synthetic data and fakes for HTTP and S3, so they need no
 network, data or credentials. CI fails below 80% branch coverage.
 
-Ingestion needs your own S3-compatible object storage; the project is
-developed and tested against RustFS. Create your `.env` from the template, fill in the `S3_*`
+Ingestion needs S3-compatible object storage; the project is developed and
+tested against RustFS. Create your `.env` from the template, fill in the `S3_*`
 values for your storage and never commit the file:
 
 ```bash
 cp .env.example .env
+```
+
+No storage yet? Set `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` in `.env` and
+start RustFS locally (S3 API on port 9000, web UI on 9001):
+
+```bash
+docker compose up -d
 ```
 
 | Variable | Meaning |
@@ -140,22 +144,20 @@ uv run --locked --env-file .env python -m cityflow.ingestion --month 2025-01
 The month is stored under `raw/nyc_tlc/yellow_taxi/year=2025/month=01/`
 together with its `manifest.json`.
 
-For local storage, set `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` in `.env`
-and start RustFS with Docker Compose (S3 API on port 9000, web UI on 9001):
+To run the whole pipeline, start Dagster and materialize a month in the UI at
+http://127.0.0.1:3000:
 
 ```bash
-docker compose up -d
+DAGSTER_HOME="$PWD/orchestration" uv run dagster dev
 ```
 
-The next stages each have one command; the root
-[`README.md`](/README.md) ("Getting started") and the linked docs explain them:
+Then open the dashboard at http://localhost:8501:
 
-| Stage | Command |
-|---|---|
-| Bronze, Silver, Quarantine | `uv run --env-file .env python -m cityflow.transform --month 2025-01` |
-| Gold marts | `uv run --env-file .env dbt build --target rustfs --project-dir dbt --profiles-dir dbt` |
-| Dagster | `uv run dagster dev`, with `DAGSTER_HOME` set to the absolute path of `orchestration/` |
-| Dashboard | `uv run streamlit run src/cityflow/dashboard/app.py` |
+```bash
+uv run streamlit run src/cityflow/dashboard/app.py
+```
+
+Running each stage by hand is described in the root [`README.md`](/README.md).
 
 ## Results: January 2025
 
@@ -202,7 +204,7 @@ src/cityflow/profile_data.py   dataset profiling
 dbt/                      Gold models, tests and seeds (DuckDB)
 orchestration/            Dagster assets, schedule and dagster.yaml (DAGSTER_HOME)
 tests/unit/               one test module per source module
-tests/integration/        Gitleaks scan, Gold rebuild, pipeline reruns; real RustFS test (opt-in)
+tests/integration/        end-to-end pipeline tests and the Gitleaks scan
 docs/                     runbooks, data contract, dataset notes, CI/CD setup
 compose.yaml              RustFS, Dagster UI and daemon (Docker Compose)
 ```
