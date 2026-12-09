@@ -7,9 +7,10 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from cityflow.dashboard import app as app_module
+from cityflow.dashboard import chart_queries
 from cityflow.dashboard.app import NO_MATCH, NO_TRIPS
 from cityflow.dashboard.config import Settings
-from cityflow.dashboard.data import GOLD_OUTDATED, NO_GOLD
+from cityflow.dashboard.data import GOLD_BUSY, GOLD_OUTDATED, NO_GOLD, GoldUnavailable
 from cityflow.dashboard.sidebar import PAYMENT_KEY
 from tests.dashboard_gold import build_gold, trip
 
@@ -32,7 +33,7 @@ def run_app(monkeypatch, database: Path) -> AppTest:
     return app
 
 
-def test_app_with_gold_shows_its_period_and_the_kpis(monkeypatch, tmp_path):
+def test_app_with_gold_shows_its_period_kpis_and_charts(monkeypatch, tmp_path):
     gold = tmp_path / "cityflow.duckdb"
     build_gold(gold, [trip(pickup_date=date(2025, 2, 28)), trip(pickup_date=date(2025, 1, 1))])
 
@@ -48,6 +49,7 @@ def test_app_with_gold_shows_its_period_and_the_kpis(monkeypatch, tmp_path):
         "Average card tip",
     ]
     assert app.metric[0].value == "2"
+    assert len(app.get("plotly_chart")) == 8
     assert not app.warning
 
 
@@ -61,6 +63,7 @@ def test_filters_that_match_no_trip_show_a_message_instead_of_kpis(monkeypatch, 
     assert not app.exception
     assert app.info[0].value == NO_MATCH
     assert not app.metric
+    assert not app.get("plotly_chart")
 
 
 def test_app_without_gold_says_so(monkeypatch, tmp_path):
@@ -85,3 +88,19 @@ def test_app_with_gold_without_trips_says_so(monkeypatch, tmp_path):
     app = run_app(monkeypatch, gold)
 
     assert app.info[0].value == NO_TRIPS
+
+
+def test_gold_that_turns_busy_before_the_charts_shows_a_warning(monkeypatch, tmp_path):
+    gold = tmp_path / "cityflow.duckdb"
+    build_gold(gold, [trip()])
+
+    # Dagster starts rebuilding Gold after the KPIs were read.
+    def busy(database, filters):
+        raise GoldUnavailable(GOLD_BUSY)
+
+    monkeypatch.setattr(chart_queries, "daily_trips", busy)
+    app = run_app(monkeypatch, gold)
+
+    assert len(app.metric) == 6
+    assert app.warning[0].value == GOLD_BUSY
+    assert not app.get("plotly_chart")
