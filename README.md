@@ -238,7 +238,7 @@ in [`docs/kpi_dictionary.md`](docs/kpi_dictionary.md).
 Build the Gold marts first (section 7). Then start the dashboard:
 
 ```
-uv run python -m streamlit run dashboard/app.py
+uv run streamlit run src/cityflow/dashboard/app.py
 ```
 
 Open http://localhost:8501. The dashboard reads only the Gold DuckDB file:
@@ -246,10 +246,6 @@ Open http://localhost:8501. The dashboard reads only the Gold DuckDB file:
 period Gold covers, or a message when Gold is missing, being rebuilt or out of
 date. Data access, caching and the messages are in
 [`docs/dashboard.md`](docs/dashboard.md).
-
-Start it with `python -m streamlit`, not `streamlit` alone: only then is the
-project root on Python's import path, so `app.py` can import the `dashboard`
-package.
 
 ## Tests and coverage
 

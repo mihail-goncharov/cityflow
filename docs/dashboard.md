@@ -4,7 +4,8 @@
 layer are implemented; the filters, KPIs, charts, the pipeline status page and
 the Docker service come next (section 8).
 
-The dashboard is a Streamlit application in `dashboard/`. It reads **only Gold**
+The dashboard is a Streamlit application in the `cityflow.dashboard` package
+(`src/cityflow/dashboard/`). It reads **only Gold**
 ([`gold.md`](gold.md)): the DuckDB file that dbt builds. It never reads Raw,
 Bronze, Silver or RustFS, so it needs no S3 credentials.
 
@@ -12,21 +13,21 @@ Bronze, Silver or RustFS, so it needs no S3 credentials.
 ## 1. Running it
 
 ```bash
-uv run python -m streamlit run dashboard/app.py
+uv run streamlit run src/cityflow/dashboard/app.py
 ```
 
 Open http://localhost:8501. Build Gold first (README, section 7, or a Gold run
-in Dagster, [`orchestration.md`](orchestration.md)). Use `python -m streamlit`:
-only then is the repository root on Python's import path, so `app.py` can import
-the `dashboard` package.
+in Dagster, [`orchestration.md`](orchestration.md)). `uv sync` installs the
+`cityflow` package into `.venv`, so the page imports `cityflow.dashboard` from
+any working directory.
 
 | Setting | Where | Default | Meaning |
 |---|---|---|---|
 | `CITYFLOW_DUCKDB_PATH` | env var | `dbt/cityflow.duckdb` (absolute) | The Gold file. The same variable and default as dbt and Dagster, so all three use one file. An empty value counts as not set. |
-| `cache_ttl_seconds` | `dashboard/config.py` | 600 | How long a cached query result is kept (section 5). |
+| `cache_ttl_seconds` | `src/cityflow/dashboard/config.py` | 600 | How long a cached query result is kept (section 5). |
 
-Settings are read in one place, `dashboard/config.py` (`load_settings()`), on
-each page run, so tests can change them.
+Settings are read in one place, `src/cityflow/dashboard/config.py`
+(`load_settings()`), on each page run, so tests can change them.
 
 
 ## 2. What it reads
@@ -45,11 +46,11 @@ never loads all trips into Python.
 
 | Module | Role |
 |---|---|
-| `dashboard/app.py` | The page. Shows the Gold period or a message (section 6). |
-| `dashboard/config.py` | Settings from the environment. |
-| `dashboard/data.py` | `run_query`: one read-only query on the Gold file, and `GoldUnavailable` (section 4). |
-| `dashboard/filters.py` | `Filters` and `where_clause` (section 4). |
-| `dashboard/queries.py` | Cached Gold queries (section 5): `date_range`, `zones`, `payment_types`. |
+| `src/cityflow/dashboard/app.py` | The page. Shows the Gold period or a message (section 6). |
+| `src/cityflow/dashboard/config.py` | Settings from the environment. |
+| `src/cityflow/dashboard/data.py` | `run_query`: one read-only query on the Gold file, and `GoldUnavailable` (section 4). |
+| `src/cityflow/dashboard/filters.py` | `Filters` and `where_clause` (section 4). |
+| `src/cityflow/dashboard/queries.py` | Cached Gold queries (section 5): `date_range`, `zones`, `payment_types`. |
 
 
 ## 4. Data access
@@ -105,7 +106,7 @@ The page shows a message instead of a traceback when it cannot show data:
 | A table is missing (Gold built before the table existed) | `duckdb.CatalogException` | "Gold is out of date: a table the dashboard needs is missing. Rebuild Gold with Dagster." |
 | Gold has no trips | `date_range` returns nothing | "Gold has no trips yet. Build Gold from at least one published Silver month." |
 
-The first three are `GoldUnavailable` (`dashboard/data.py`), shown as a warning.
+The first three are `GoldUnavailable` (`src/cityflow/dashboard/data.py`), shown as a warning.
 A missing and a locked file both raise `duckdb.IOException`, so `run_query`
 checks that the file exists before it opens it.
 
