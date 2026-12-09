@@ -89,6 +89,16 @@ def distance_chart(data: pl.DataFrame) -> go.Figure:
     return _finish(figure, "Average fare by trip distance")
 
 
+def rules_chart(data: pl.DataFrame) -> go.Figure:
+    """For the pipeline status page: rows each quality rule rejected."""
+    figure = px.bar(
+        data, x="rejected_rows", y="rule", orientation="h",
+        labels={"rejected_rows": "Rejected rows", "rule": "Quality rule"},
+    )
+    figure.update_yaxes(autorange="reversed")  # the rule that rejected most on top
+    return _finish(figure, "Rows rejected by each quality rule")
+
+
 def render_charts(database: Path, filters: Filters) -> None:
     """Query the data for the eight charts and draw them, two per row."""
     daily = chart_queries.daily_trips(database, filters)

@@ -8,6 +8,7 @@ from cityflow.dashboard.config import load_settings
 from cityflow.dashboard.data import GoldUnavailable
 from cityflow.dashboard.kpi_cards import render_kpis
 from cityflow.dashboard.sidebar import render_filters
+from cityflow.dashboard.status_page import render_status
 
 NO_TRIPS = "Gold has no trips yet. Build Gold from at least one published Silver month."
 NO_MATCH = "No trips match these filters. Change or reset the filters in the sidebar."
@@ -17,6 +18,19 @@ def main() -> None:
     settings = load_settings()
     st.set_page_config(page_title=settings.title, page_icon="🚕", layout="wide")
     st.title(settings.title)
+    # Two pages, listed at the top of the sidebar; Trips opens first.
+    page = st.navigation(
+        [
+            st.Page(trips, title="Trips", icon="🚕", default=True),
+            st.Page(pipeline_status, title="Pipeline status", icon="🛠️"),
+        ]
+    )
+    page.run()
+
+
+def trips() -> None:
+    """KPIs and charts over the trips that match the sidebar filters."""
+    settings = load_settings()
     st.caption("NYC Yellow Taxi trips from Gold layer")
 
     # Gold is missing, being rebuilt or out of date: say so instead of a traceback.
@@ -42,6 +56,16 @@ def main() -> None:
     # Dagster can start rebuilding Gold between the KPIs and the charts.
     try:
         render_charts(settings.duckdb_path, filters)
+    except GoldUnavailable as error:
+        st.warning(str(error))
+
+
+def pipeline_status() -> None:
+    """The last successful Gold build and the quality of each month."""
+    settings = load_settings()
+    st.caption("What the pipeline put into Gold, and what its quality rules rejected")
+    try:
+        render_status(settings.duckdb_path)
     except GoldUnavailable as error:
         st.warning(str(error))
 

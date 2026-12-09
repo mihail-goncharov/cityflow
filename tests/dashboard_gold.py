@@ -81,3 +81,48 @@ def build_gold(database: Path, trips: list[dict[str, Any]]) -> None:
             connection.execute("insert into dim_payment_type values (?, ?)", list(payment_type))
     finally:
         connection.close()
+
+
+def build_pipeline_status(
+    database: Path,
+    months: list[tuple[str, int, int]],
+    rule_counts: list[tuple[str, str, int]],
+) -> None:
+    """Write the three pipeline status tables.
+
+    months holds (source_month, input_rows, rejected_rows); accepted is the
+    difference. rule_counts holds (source_month, rule, rejected_rows).
+    gold_build gets one row built at 9 Dec 2026 14:05 UTC.
+    """
+    connection = duckdb.connect(str(database))
+    try:
+        connection.execute(
+            "create table pipeline_months (source_month varchar, processed_at timestamptz,"
+            " input_rows bigint, accepted_rows bigint, rejected_rows bigint)"
+        )
+        for month, input_rows, rejected_rows in months:
+            connection.execute(
+                "insert into pipeline_months values"
+                " (?, timestamptz '2026-12-09 13:00:00+00', ?, ?, ?)",
+                [month, input_rows, input_rows - rejected_rows, rejected_rows],
+            )
+        connection.execute(
+            "create table pipeline_rule_counts"
+            " (source_month varchar, rule varchar, rejected_rows bigint)"
+        )
+        for rule_count in rule_counts:
+            connection.execute("insert into pipeline_rule_counts values (?, ?, ?)", list(rule_count))
+        connection.execute(
+            """
+            create table gold_build as
+            select timestamptz '2026-12-09 14:05:00+00' as built_at,
+                   (select string_agg(source_month, ', ' order by source_month)
+                    from pipeline_months) as source_months,
+                   count(*) as trips,
+                   min(pickup_date) as first_pickup_date,
+                   max(pickup_date) as last_pickup_date
+            from fct_trips
+            """
+        )
+    finally:
+        connection.close()
