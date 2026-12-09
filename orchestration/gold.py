@@ -15,8 +15,18 @@ SILVER_PREFIX = f"silver/{DATASET_PATH}/"
 MANIFEST_FILENAME = "manifest.json"
 
 # The Gold tables whose row counts each build records (docs/gold.md): the three
-# marts and the trip fact table the dashboard queries.
-MARTS = ("mart_daily_trips", "mart_hourly_demand", "mart_pickup_zone_daily", "fct_trips")
+# marts, the trip fact table and the pipeline status tables the dashboard
+# queries. gold_marts holds their outputs back until dbt has finished, in build
+# order, so gold_build, which depends on all of them, must be listed too.
+MARTS = (
+    "mart_daily_trips",
+    "mart_hourly_demand",
+    "mart_pickup_zone_daily",
+    "fct_trips",
+    "pipeline_months",
+    "pipeline_rule_counts",
+    "gold_build",
+)
 
 
 def published_silver_months(storage: S3StorageAdapter) -> list[str]:

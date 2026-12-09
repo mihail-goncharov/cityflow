@@ -149,3 +149,55 @@ models:
           negative. Cash tips are not recorded. Never null.
         data_tests:
           - not_null
+
+  - name: stg_quality_summaries
+    description: >
+      The transform's quality summary of every month in source_months, one row
+      per month (docs/medallion.md section 7.5).
+    columns:
+      - name: source_month
+        description: Month of the summary, YYYY-MM. The key of this view.
+        data_tests:
+          - unique
+          - not_null
+      - name: input_rows
+        description: Bronze rows of the month.
+        data_tests:
+          - not_null
+      - name: accepted_rows
+        description: Rows that reached Silver.
+        data_tests:
+          - not_null
+      - name: rejected_rows
+        description: Rows that went to Quarantine.
+        data_tests:
+          - not_null
+      - name: rule_counts
+        description: Rows each reject rule caught, as a map from rule to rows.
+        data_tests:
+          - not_null
+
+  - name: stg_silver_manifests
+    description: >
+      The Silver manifest of every month in source_months, one row per month
+      (docs/medallion.md section 2).
+    columns:
+      - name: source_month
+        description: Month of the manifest, YYYY-MM. The key of this view.
+        data_tests:
+          - unique
+          - not_null
+      - name: row_count
+        description: Rows in the month's Silver file.
+        data_tests:
+          - not_null
+      - name: processed_at
+        description: When the transform wrote the month's Silver file (UTC).
+        data_tests:
+          - not_null
+      - name: publication_status
+        description: Always published, because Gold reads only published months.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["published"]

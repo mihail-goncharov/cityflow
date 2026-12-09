@@ -204,3 +204,74 @@ models:
           revenue; excludes cash tips; can be negative.
         data_tests:
           - not_null
+
+  - name: pipeline_months
+    description: >
+      One row per month in Gold, for the pipeline status page (docs/gold.md
+      section 3): when Silver was processed, and how many rows the quality
+      rules accepted and rejected. From the transform's quality summary and
+      the Silver manifest.
+    columns:
+      - name: source_month
+        description: Month, YYYY-MM. The key of this table.
+        data_tests:
+          - unique
+          - not_null
+      - name: processed_at
+        description: When the transform wrote the month's Silver file (UTC).
+        data_tests:
+          - not_null
+      - name: input_rows
+        description: Bronze rows of the month.
+        data_tests:
+          - not_null
+      - name: accepted_rows
+        description: Rows that passed every quality rule and reached Silver.
+        data_tests:
+          - not_null
+      - name: rejected_rows
+        description: Rows that broke at least one quality rule and went to Quarantine.
+        data_tests:
+          - not_null
+
+  - name: pipeline_rule_counts
+    description: >
+      One row per month and reject rule (docs/medallion.md section 7.1): how
+      many rows the rule rejected. Every rule is listed, with 0 when it did not
+      fire. A row that broke two rules counts under both.
+    columns:
+      - name: source_month
+        description: Month, YYYY-MM. Part of the key.
+        data_tests:
+          - not_null
+      - name: rule
+        description: Reject reason code, for example fare_not_positive. Part of the key.
+        data_tests:
+          - not_null
+      - name: rejected_rows
+        description: Rows the rule rejected in this month.
+        data_tests:
+          - not_null
+
+  - name: gold_build
+    description: >
+      One row: the last successful Gold build. It depends on every other Gold
+      table, so dbt builds it last and skips it when any of their tests fails;
+      the previous row then stays.
+    columns:
+      - name: built_at
+        description: When this build wrote the table (UTC).
+        data_tests:
+          - not_null
+      - name: source_months
+        description: The months in Gold, comma separated, for example "2025-01, 2025-02".
+        data_tests:
+          - not_null
+      - name: trips
+        description: Trips in fct_trips.
+        data_tests:
+          - not_null
+      - name: first_pickup_date
+        description: First pickup date in fct_trips. Null when Gold has no trips.
+      - name: last_pickup_date
+        description: Last pickup date in fct_trips. Null when Gold has no trips.
