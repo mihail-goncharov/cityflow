@@ -1,8 +1,8 @@
 # Dashboard: Streamlit on Gold
 
 **Status:** in progress for AB#7. The application frame, the data access
-layer, the sidebar filters, the KPIs and the charts are implemented; the
-pipeline status page and the Docker service come next (section 10).
+layer, the sidebar filters, the KPIs, the charts and the pipeline status page
+are implemented; the Docker service comes next (section 11).
 
 The dashboard is a Streamlit application in the `cityflow.dashboard` package
 (`src/cityflow/dashboard/`). It reads **only Gold**
@@ -37,6 +37,7 @@ Settings are read in one place, `src/cityflow/dashboard/config.py`
 | `fct_trips` | Every KPI and chart: one row per trip, filtered with `WHERE` and summed with `GROUP BY` ([`gold.md`](gold.md), section 3) |
 | `dim_zone` | Zone names for the pickup and drop-off filters and the zone rankings |
 | `dim_payment_type` | Payment type names for the payment filter and the payment chart |
+| `pipeline_months`, `pipeline_rule_counts`, `gold_build` | The pipeline status page (section 9; [`gold.md`](gold.md), section 3) |
 
 A query sums inside DuckDB and returns only its small result: the dashboard
 never loads all trips into Python.
@@ -46,7 +47,7 @@ never loads all trips into Python.
 
 | Module | Role |
 |---|---|
-| `src/cityflow/dashboard/app.py` | The page. Shows the Gold period or a message (section 6). |
+| `src/cityflow/dashboard/app.py` | The entry point: the title and two pages in the sidebar, **Trips** (opens first: the Gold period, filters, KPIs and charts, or a message, section 6) and **Pipeline status** (section 9). |
 | `src/cityflow/dashboard/config.py` | Settings from the environment. |
 | `src/cityflow/dashboard/data.py` | `run_query`: one read-only query on the Gold file, and `GoldUnavailable` (section 4). |
 | `src/cityflow/dashboard/filters.py` | `Filters` and `where_clause` (section 4). |
@@ -54,7 +55,9 @@ never loads all trips into Python.
 | `src/cityflow/dashboard/queries.py` | Cached Gold queries (section 5): `date_range`, `zones`, `payment_types`, `kpis`, and `cached_query` for any other query. |
 | `src/cityflow/dashboard/chart_queries.py` | Queries behind the eight charts, one function each: `daily_trips`, `hourly_trips`, `weekday_trips`, `payment_type_totals`, `top_pickup_zones`, `top_dropoff_zones`, `fare_by_distance` ([`kpi_dictionary.md`](kpi_dictionary.md), section 7). Cached with `queries.cached_query`. |
 | `src/cityflow/dashboard/kpi_cards.py` | The row of KPI cards and how values are shown: dollars, minutes, miles (section 7). |
-| `src/cityflow/dashboard/charts.py` | The eight Plotly charts and their layout (section 8). |
+| `src/cityflow/dashboard/charts.py` | The eight Plotly charts and their layout (section 8), and the rules chart of the status page. |
+| `src/cityflow/dashboard/status_queries.py` | Queries behind the status page: `last_build`, `months`, `rejection_rules`. Cached with `queries.cached_query`. |
+| `src/cityflow/dashboard/status_page.py` | The pipeline status page (section 9). |
 
 
 ## 4. Data access
@@ -181,11 +184,43 @@ What each one measures is defined in
   a filter change answered from the cache takes about 0.2 s.
 
 
-## 9. Tests
+## 9. Pipeline status page
+
+The second page in the sidebar shows what the pipeline put into Gold and what
+its quality rules rejected. Every value comes from the pipeline status tables,
+which dbt copies from the Silver manifests and quality summaries on each build
+([`gold.md`](gold.md), section 3); nothing on the page is typed in by hand.
+The filters belong to the Trips page and do not apply here.
+
+| Part | Shows | From |
+|---|---|---|
+| Card "Last successful build" | when the last Gold build whose tests all passed finished, in UTC | `gold_build.built_at` |
+| Card "Months in Gold" | how many months Gold holds | `pipeline_months` |
+| Card "Trips in Gold" | trips in `fct_trips` | `gold_build.trips` |
+| Card "Rows rejected" | rows the quality rules rejected, of all input rows: `30 of 1,500` | `pipeline_months`, summed |
+| Caption | the months and the first and last pickup date | `gold_build` |
+| Table "Rows per month" | for each month: when Silver was processed (UTC), input, accepted and rejected rows, and the rejected share in % | `pipeline_months` |
+| Chart | rows each quality rule rejected over all months, the most on top; rules that rejected nothing are left out | `pipeline_rule_counts`, summed |
+
+- **"Last successful" is meant literally.** When a dbt test fails, dbt skips
+  `gold_build` and its row from the previous successful build stays, so the
+  page never shows a failed build as the latest.
+- **Processed records are the input rows** (Bronze rows read by the transform);
+  accepted rows are the trips that reached Silver and Gold. A dbt test checks
+  that accepted rows, the Silver manifest and `fct_trips` agree for every month.
+- The rejected share is empty for a month with no input rows, instead of a
+  division by zero.
+- If no rule rejected a row, the chart is replaced by "No quality rule
+  rejected a row in these months."
+- Gold built before these tables existed shows the "out of date" warning of
+  section 6. Rebuilding Gold fixes it.
+
+
+## 10. Tests
 
 Unit tests build a small DuckDB file in a temporary folder, so they need
 neither dbt nor real data. `tests/dashboard_gold.py` writes `fct_trips` and the
-two lookup tables; `trip()` fills every column with a default, so a test names
+two lookup tables, and `build_pipeline_status()` the three status tables; `trip()` fills every column with a default, so a test names
 only the columns it is about:
 
 | File | What it checks |
@@ -198,12 +233,12 @@ only the columns it is about:
 | `tests/unit/test_dashboard_charts.py` | Each chart shows the right columns, dollars instead of cents, the shared colour, and the busiest zone and largest payment type on top |
 | `tests/unit/test_dashboard_chart_queries.py` | Every chart query worked out by hand on five trips: the average per weekday date, the payment filter with the join, unknown zones left out of the rankings, ties, the distance band bounds and rounding, and empty results |
 | `tests/unit/test_dashboard_kpis.py` | The six KPIs worked out by hand on four trips, filtered KPIs, no card tip without card trips, the rounding and the display formats |
-| `tests/unit/test_dashboard_app.py` | The page with Streamlit's `AppTest`: the Gold period, the six cards, the eight charts, and each message |
+| `tests/unit/test_dashboard_app.py` | The Trips page with Streamlit's `AppTest`: the Gold period, the six cards, the eight charts, and each message |
+| `tests/unit/test_dashboard_status.py` | The status queries (UTC time, rejected share, rules summed over months, an empty month), the rules chart, and the status page: cards, table and chart, no rejections, no build row, and Gold without the status tables |
 
 
-## 10. Next steps
+## 11. Next steps
 
 | Step | Issue task |
 |---|---|
-| Data quality and pipeline status page | 7.6 |
 | Docker image, Compose service, screenshots | 7.7 |

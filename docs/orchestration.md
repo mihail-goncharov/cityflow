@@ -51,7 +51,7 @@ change to the ingestion, transform or dbt logic.
 |---|---|---|---|---|
 | `raw_trips` | `raw_trips` | monthly | `cityflow.ingestion.pipeline.ingest_month` | Raw object and `manifest.json` (outcome `published`, `skipped` or `recovered`) |
 | `medallion_layers` | `bronze/yellow_trips`, `silver/yellow_trips`, `quarantine/yellow_trips` | monthly | `cityflow.transform.pipeline.transform_month` | Bronze, Silver, Quarantine and the quality summary for the month |
-| `gold_marts` | one per dbt model and seed | no | `dbt build` through `dagster-dbt` | the three marts and the trip fact table `fct_trips` in the DuckDB file; dbt tests appear as asset checks |
+| `gold_marts` | one per dbt model and seed | no | `dbt build` through `dagster-dbt` | the three marts, the trip fact table `fct_trips` and the pipeline status tables in the DuckDB file; dbt tests appear as asset checks |
 
 - **Python and dbt meet at one key.** dbt declares Silver as the source
   `silver.yellow_trips`, which `dagster-dbt` names `silver/yellow_trips`; the
@@ -109,7 +109,7 @@ So the Gold step works like this:
 
 1. List the months whose **Silver manifest is `published`**.
 2. Pass them as `source_months`, sorted, to `dbt build`.
-3. Rebuild the Gold tables (the three marts and `fct_trips`) from those months.
+3. Rebuild the Gold tables (the three marts, `fct_trips` and the pipeline status tables) from those months.
 
 | Consequence | Why it is good |
 |---|---|
@@ -239,7 +239,7 @@ Every run answers three questions without reading logs.
 | Question | Where it is recorded |
 |---|---|
 | Which month was requested? | The Dagster partition key, plus a run tag `cityflow/month` = `YYYY-MM` added by `raw_trips` and `medallion_layers`, so runs can be filtered by month in the run list |
-| What happened? | Asset metadata: `month` and `outcome` (`published`, `skipped`, `recovered`) on `raw_trips`; `month` and `row_count` on each layer; `source_months` and `dagster/row_count` on the Gold models (row counts on the three marts and `fct_trips`); the result of each dbt test as an asset check |
+| What happened? | Asset metadata: `month` and `outcome` (`published`, `skipped`, `recovered`) on `raw_trips`; `month` and `row_count` on each layer; `source_months` and `dagster/row_count` on the Gold models (row counts on the tables in `MARTS`); the result of each dbt test as an asset check |
 | Which stage failed? | The step fails with a Dagster `Failure` whose metadata has `stage`, `reason` and, for a monthly asset, `month`. The original exception and traceback stay attached as its cause |
 
 The helpers are in `orchestration/run_metadata.py`. Each asset wraps its call in
@@ -270,7 +270,9 @@ appear in no error message.
 process, which did not see the tables the dbt process had just built (every
 query failed with `Catalog Error ... does not exist`, and the counts were
 silently left out). So `gold_marts` holds back the outputs of the tables in
-`MARTS` (the three marts and `fct_trips`) until
+`MARTS` (the three marts, `fct_trips` and the three pipeline status tables;
+`gold_build` depends on all the others, so they must be held back in build
+order) until
 `dbt build` has exited, then counts their rows with a read-only DuckDB
 connection (`orchestration.gold.count_rows`) and reports them as
 `dagster/row_count`. If the build fails, the marts that were built are still

@@ -216,16 +216,19 @@ CITYFLOW_SILVER_ROOT=s3://<bucket>/silver/nyc_tlc/yellow_taxi \
   uv run --env-file .env dbt build --target rustfs --project-dir dbt --profiles-dir dbt
 ```
 
-dbt reads Silver directly from RustFS and writes four tables to
+dbt reads Silver directly from RustFS and writes its tables to
 `dbt/cityflow.duckdb`: `mart_daily_trips` (per pickup date),
 `mart_hourly_demand` (per date and hour), `mart_pickup_zone_daily` (per date
-and pickup zone) and `fct_trips` (one row per trip, for the dashboard). Every build replaces them from all months in `source_months`
+and pickup zone) and `fct_trips` (one row per trip, for the dashboard). It
+also copies the Silver manifests and quality summaries into three pipeline
+status tables (`pipeline_months`, `pipeline_rule_counts`, `gold_build`) for
+the dashboard's status page. Every build replaces them from all months in `source_months`
 (default `["2025-01"]`). Open the file read-only to query them; no RustFS
 access is needed for that.
 
 The same build runs on a small fixture without RustFS or credentials, which
-is what the tests and CI use. For January and February 2025 the build passes
-all 110 checks in about 16 seconds, and the tables reconcile exactly with
+is what the tests and CI use. For January and February 2025 the build passed
+all 110 checks it had then in about 16 seconds, and the tables reconcile exactly with
 Silver (6,556,228 trips). Before `fct_trips`, January alone took about 30
 seconds with a peak of about 400 MB of memory.
 
@@ -244,7 +247,9 @@ uv run streamlit run src/cityflow/dashboard/app.py
 Open http://localhost:8501. The dashboard reads only the Gold DuckDB file:
 `CITYFLOW_DUCKDB_PATH` if set, otherwise `dbt/cityflow.duckdb`. It shows the
 period Gold covers, or a message when Gold is missing, being rebuilt or out of
-date. Data access, caching and the messages are in
+date. It has two pages: **Trips** (KPIs and charts with filters) and
+**Pipeline status** (the last successful Gold build and the quality of each
+month). Data access, caching and the messages are in
 [`docs/dashboard.md`](docs/dashboard.md).
 
 ## Tests and coverage
@@ -398,4 +403,5 @@ evening rush hour.
 - [`docs/kpi_dictionary.md`](docs/kpi_dictionary.md): every Gold metric, with
   its SQL, unit, grain, rounding and limitations.
 - [`docs/dashboard.md`](docs/dashboard.md): the Streamlit dashboard, covering
-  how to run it, what it reads, data access, caching and its messages.
+  how to run it, what it reads, data access, caching, its messages and the
+  pipeline status page.

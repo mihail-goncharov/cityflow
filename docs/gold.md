@@ -2,15 +2,17 @@
 
 **Status:** implemented for AB#5. The models, tests and the January 2025
 build described here are in `dbt/` and were run on 2026-11-25. AB#7 added the
-trip fact table `fct_trips` and the payment type lookup for the dashboard.
+trip fact table `fct_trips`, the payment type lookup and the pipeline status
+tables for the dashboard.
 
 Gold turns Silver trips into small, documented tables (marts) for the
 dashboard (EPIC-07). It builds on [`medallion.md`](medallion.md), which defines
 the Silver schema, and [`kpi_dictionary.md`](kpi_dictionary.md), which defines
 every metric.
 
-Gold reads only Silver. It does not repeat the Bronze-to-Silver quality rules:
-every Silver row is an accepted trip and is counted.
+Gold reads only Silver: the trips, and the manifest and quality summary the
+transform writes beside them. It does not repeat the Bronze-to-Silver quality
+rules: every Silver row is an accepted trip and is counted.
 
 
 ## 1. Layers and models
@@ -22,7 +24,14 @@ Silver Parquet ──► stg_silver_trips ──┬─────────�
                                       └──► int_trips_with_pickup_zone ──► mart_pickup_zone_daily
 taxi_zone_lookup.csv ──► dim_zone ──────────────┘
 payment_type_lookup.csv ──► dim_payment_type
+
+quality_summary.json ──► stg_quality_summaries ──┬──► pipeline_months ──┐
+manifest.json ──► stg_silver_manifests ──────────┘                      ├──► gold_build
+                         stg_quality_summaries ──► pipeline_rule_counts ┘
 ```
+
+`gold_build` also depends on the marts and `fct_trips`, so dbt builds it last
+(section 3).
 
 `fct_trips` stores zone IDs and payment codes only; a query joins `dim_zone`
 and `dim_payment_type` for the names (section 3).
@@ -32,9 +41,12 @@ and `dim_payment_type` for the names (section 3).
 | `models/staging` | `stg_silver_trips` | view | Selects and renames the Silver columns Gold uses, for the configured months. One row per Silver row. No filtering. |
 | `models/staging` | `dim_zone` | view | One row per `LocationID` from the zone lookup seed. |
 | `models/staging` | `dim_payment_type` | view | One row per payment type code from the payment type seed. |
+| `models/staging` | `stg_quality_summaries` | view | The transform's `quality_summary.json` of each month in `source_months`: input, accepted and rejected rows, and rows per reject rule. |
+| `models/staging` | `stg_silver_manifests` | view | The Silver `manifest.json` of each month in `source_months`: row count, processed time, publication status. |
 | `models/intermediate` | `int_trips_with_pickup_zone` | view | Trips joined with the pickup zone on the ID (left join). Used by the zone mart. |
 | `models/marts` | the three marts | table | Aggregates, section 3. |
 | `models/marts` | `fct_trips` | table | One row per trip for the dashboard, section 3. |
+| `models/marts` | `pipeline_months`, `pipeline_rule_counts`, `gold_build` | table | Pipeline status for the dashboard, section 3. |
 | `seeds` | `taxi_zone_lookup`, `payment_type_lookup` | table | The official TLC zone file and payment type codes, section 4. |
 
 - **Silver is a dbt source.** `models/staging/_sources.yml` declares
@@ -44,6 +56,12 @@ and `dim_payment_type` for the names (section 3).
   but cannot call a project macro). `stg_silver_trips` is the only model that
   reads it. The reconciliation tests (section 5) read it too, on purpose, to
   stay independent of staging.
+- **The Silver metadata is read beside the trips.** The two metadata views
+  read the JSON files with `read_json`, from the same month folders as the
+  trips; the `silver_month_files(filename)` macro builds the file list. They
+  are not dbt sources: Dagster would give a second source the same asset key
+  as `silver.yellow_trips` and refuse to load. A `-- depends_on` comment on
+  `silver.yellow_trips` keeps them in the Silver lineage instead.
 - **The months are checked before Silver is read.** Everything that reads the
   source (`stg_silver_trips` and the reconciliation tests, which can be run on
   their own) first calls the `check_source_months()` macro, which stops on an empty
@@ -130,6 +148,25 @@ is a `WHERE` and each chart a `GROUP BY` on it.
 - It is a table, so the dashboard reads it from the DuckDB file without RustFS.
   A dashboard query sums only what it needs, so it never loads all trips.
 
+### Pipeline status tables
+
+The dashboard's pipeline status page ([`dashboard.md`](dashboard.md),
+section 9) reads only Gold, so the pipeline's own records are copied into
+three small tables:
+
+| Table | Grain | Columns |
+|---|---|---|
+| `pipeline_months` | `source_month` | `processed_at` (UTC, from the Silver manifest), `input_rows`, `accepted_rows`, `rejected_rows` (from the quality summary) |
+| `pipeline_rule_counts` | `source_month`, `rule` | `rejected_rows`: rows the reject rule caught. Every rule is listed, with 0 when it did not fire. A row that broke two rules counts under both, so a month's counts can add up to more than its rejected rows. |
+| `gold_build` | one row | `built_at` (when dbt wrote it), `source_months`, `trips`, `first_pickup_date`, `last_pickup_date` |
+
+- **`gold_build` is the last successful build.** It depends on every other
+  Gold table, so dbt builds it last. When a test of any of them fails, dbt
+  skips it and the row of the previous successful build stays: `built_at` is
+  always the time of the last build whose checks all passed.
+- Nothing is typed in by hand: every value comes from the files the pipeline
+  wrote or from the build itself.
+
 
 ## 4. Lookups: taxi zones and payment types
 
@@ -169,6 +206,8 @@ TLC code shows up as an error, not as a nameless group on the dashboard.
 | Each mart reconciles with Silver | Singular tests `mart_*_reconciles_with_silver`: per `source_month`, `sum(trip_count)` equals the Silver row count and each exposed money total equals the Silver sum. Silver is read straight from the Parquet files, not through staging. |
 | `fct_trips` reconciles with Silver | Singular test `fct_trips_reconciles_with_silver`: per `source_month`, the row count and the sums of fare, tip and total charged equal Silver's, read straight from the Parquet files |
 | Exact metric values | dbt unit tests (`models/marts/_unit_tests.yml`, `models/intermediate/_unit_tests.yml`): duplicate-looking trips, a negative total, rounding of every average including the 1,000.5 tie, unknown zones 264 and 265, a join on the ID where two zones share a name, a trip whose zone is missing, and empty input |
+| The pipeline records agree with the trips | Singular test `pipeline_months_reconciles_with_fct_trips`: per month, the quality summary's `accepted_rows`, the Silver manifest's `row_count` and the `fct_trips` count are equal, and accepted + rejected = input. Three independent records of the same number. |
+| Pipeline status keys | `unique` / `not_null` on `source_month` of both metadata views; singular tests `pipeline_rule_counts_unique_key` and `gold_build_has_one_row`; `accepted_values: [published]` on the manifest's `publication_status` |
 | Rebuilding is repeatable | `tests/integration/test_gold_rebuild.py` (pytest): builds the fixture twice and compares the marts and `fct_trips`; then builds an empty fixture into the same database and checks that no row is left over |
 
 The marts only group by Silver's `pickup_date` and `pickup_hour`, so a unit test
@@ -190,7 +229,10 @@ uv run python -m cityflow.gold.fixture <out_dir> --variant invalid_zone  # one z
 The command prints the `CITYFLOW_SILVER_ROOT` to use. `cityflow.gold.fixture`
 writes nine January 2025 trips as Raw rows and passes them through the real
 Bronze and Silver transform, so the fixture has exactly the Silver schema and
-fails if any trip would be rejected. Each trip covers one case:
+fails if any trip would be rejected. Beside the Parquet file it writes the
+month's published `manifest.json` and `quality_summary.json`, made by the same
+functions as the transform's, so the pipeline status tables are built and
+tested on the fixture too. Each trip covers one case:
 
 | Trip | Case |
 |---|---|
@@ -277,6 +319,8 @@ on every build (section 6).
 | `taxi_zone_lookup`, `payment_type_lookup` | table | Yes, but use `dim_zone` and `dim_payment_type`, which have the Gold column names. |
 | `stg_silver_trips`, `int_trips_with_pickup_zone` | view | No. They read Silver whenever they are queried, so after a `rustfs` build they need the tunnel and the `S3_*` variables. |
 | `dim_zone`, `dim_payment_type` | view | Yes, to label `fct_trips` (they read only the seed tables). The zone mart already carries the zone labels. |
+| `pipeline_months`, `pipeline_rule_counts`, `gold_build` | table | **Yes.** The pipeline status for the dashboard (section 3). |
+| `stg_quality_summaries`, `stg_silver_manifests` | view | No. Like `stg_silver_trips`, they read Silver whenever they are queried. |
 
 - Open the file **read-only** (`read_only=True` in Python, `-readonly` in the
   DuckDB CLI). DuckDB lets only one process write to a file, and a build
@@ -311,7 +355,7 @@ CITYFLOW_DUCKDB_PATH=dbt/target/fixture.duckdb \
   uv run dbt build --project-dir dbt --profiles-dir dbt
 ```
 
-It ends with `Done. PASS=110 WARN=0 ERROR=0`. `dbt/target/` is ignored by Git
+It ends with `Done. PASS=141 WARN=0 ERROR=0`. `dbt/target/` is ignored by Git
 and is removed by `dbt clean`.
 
 **Build January 2025 from RustFS.** Open the SSH tunnel (README, section 4)
