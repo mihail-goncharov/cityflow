@@ -15,9 +15,10 @@ layered object storage, data quality rules, analytical marts and a
 dashboard. It is designed to run consistently on a laptop, a Proxmox
 homelab or a cloud VM.
 
-The ingestion layer is currently complete: one command downloads a
-monthly dataset, validates it and publishes it to S3-compatible storage
-safely and repeatably.
+Ingestion, the Bronze/Silver/Quarantine layers, the Gold marts and Dagster
+orchestration are complete: one month goes from the TLC source to analytical
+tables, safely and repeatably, and reruns or backfills give the same result.
+The dashboard is in progress.
 
 Built during a mentored internship (October to December 2026). Development
 happens on a self-hosted Forgejo; this repository is a read-only mirror.
@@ -40,7 +41,7 @@ A failure logs the stage that failed (`config`, `download`, `validate` or
 
 ## Architecture
 
-Dashed boxes are planned.
+The dashed box is in progress.
 
 ```mermaid
 flowchart LR
@@ -49,11 +50,11 @@ flowchart LR
     raw --> silver["Bronze / Silver<br/>Polars"]
     silver --> gold["Gold marts<br/>DuckDB + dbt"]
     gold --> dash["Dashboard<br/>Streamlit"]
-    dagster["Dagster"] -.-> ing
-    dagster -.-> silver
-    dagster -.-> gold
+    dagster["Dagster<br/>monthly partitions"] --> ing
+    dagster --> silver
+    dagster --> gold
     classDef planned stroke-dasharray: 5 5
-    class silver,gold,dash,dagster planned
+    class dash planned
 ```
 
 | Stage | What it does |
@@ -61,6 +62,9 @@ flowchart LR
 | Download | Streams the month's file from the TLC source; retries transient errors |
 | Validate | Checks the file against the raw data contract before anything is uploaded |
 | Publish | Uploads the unchanged file with a `manifest.json` and verifies what was stored |
+| Transform | Splits the month into Bronze, Silver and Quarantine with data quality rules |
+| Gold | Builds daily, hourly, pickup zone and trip-level marts with dbt in DuckDB |
+| Orchestrate | Dagster runs the stages per month, retries and backfills, one run at a time |
 
 ## Tech stack
 
@@ -74,9 +78,9 @@ flowchart LR
 | Code quality and security | Ruff, mypy, pip-audit, Gitleaks | Implemented |
 | CI/CD | Forgejo Actions, GitHub Actions | Implemented |
 | Local infrastructure | Docker Compose | Implemented |
-| Analytics and modeling | DuckDB, dbt | Planned |
-| Orchestration | Dagster | Planned |
-| Dashboard | Streamlit, Plotly | Planned |
+| Analytics and modeling | DuckDB, dbt | Implemented |
+| Orchestration | Dagster | Implemented |
+| Dashboard | Streamlit, Plotly | In progress |
 
 ## Reliability
 
@@ -90,6 +94,13 @@ flowchart LR
   downloaded file.
 - **No bad data in storage:** every file is validated against a data contract
   before upload, and raw bytes are never modified.
+- **No rows lost:** every row of a month ends up in Silver or in Quarantine
+  with the rule it failed, and `accepted + rejected = input` is checked before
+  anything is uploaded.
+- **Deterministic marts:** Gold is rebuilt from all published months, so a
+  rerun, retry or backfill gives the same tables with no duplicates.
+- **One run at a time:** Dagster queues runs (`max_concurrent_runs: 1`), so two
+  months never compete for memory or the DuckDB file.
 
 ## Quick start
 
@@ -129,7 +140,22 @@ uv run --locked --env-file .env python -m cityflow.ingestion --month 2025-01
 The month is stored under `raw/nyc_tlc/yellow_taxi/year=2025/month=01/`
 together with its `manifest.json`.
 
-A local RustFS setup is in preparation.
+For local storage, set `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` in `.env`
+and start RustFS with Docker Compose (S3 API on port 9000, web UI on 9001):
+
+```bash
+docker compose up -d
+```
+
+The next stages each have one command; the root
+[`README.md`](/README.md) ("Getting started") and the linked docs explain them:
+
+| Stage | Command |
+|---|---|
+| Bronze, Silver, Quarantine | `uv run --env-file .env python -m cityflow.transform --month 2025-01` |
+| Gold marts | `uv run --env-file .env dbt build --target rustfs --project-dir dbt --profiles-dir dbt` |
+| Dagster | `uv run dagster dev`, with `DAGSTER_HOME` set to the absolute path of `orchestration/` |
+| Dashboard | `uv run streamlit run src/cityflow/dashboard/app.py` |
 
 ## Results: January 2025
 
@@ -159,22 +185,26 @@ Target: an end-to-end demo by 11 December 2026.
 | S3 storage adapter | Done |
 | Batch ingestion and raw data contract | Done |
 | CI quality gates | Done |
-| Bronze/Silver transformations | In progress |
-| Gold analytical marts | Planned |
-| Orchestration with Dagster | Planned |
-| Dashboard with Streamlit | Planned |
+| Bronze/Silver transformations | Done |
+| Gold analytical marts | Done |
+| Orchestration with Dagster | Done |
+| Dashboard with Streamlit | In progress |
 | Access control, backup, monitoring and deployment | Planned |
 
 ## Repository layout
 
 ```
 src/cityflow/ingestion/   CLI, pipeline, download, validate, publish, manifest
+src/cityflow/transform/   Bronze, Silver, Quarantine: quality rules and publication
 src/cityflow/storage/     S3 adapter over boto3
+src/cityflow/dashboard/   Streamlit dashboard on Gold
 src/cityflow/profile_data.py   dataset profiling
+dbt/                      Gold models, tests and seeds (DuckDB)
+orchestration/            Dagster assets, schedule and dagster.yaml (DAGSTER_HOME)
 tests/unit/               one test module per source module
-tests/integration/        Gitleaks scan; real RustFS test (opt-in)
-docs/                     runbook, data contract, dataset notes, CI/CD setup
-compose.yaml              RustFS service (Docker Compose)
+tests/integration/        Gitleaks scan, Gold rebuild, pipeline reruns; real RustFS test (opt-in)
+docs/                     runbooks, data contract, dataset notes, CI/CD setup
+compose.yaml              RustFS, Dagster UI and daemon (Docker Compose)
 ```
 
 ## Documentation
@@ -186,6 +216,12 @@ compose.yaml              RustFS service (Docker Compose)
 - [Dataset](/docs/dataset.md): columns, volume and known limitations.
 - [Data quality findings](/docs/data_quality_findings.md): problems found in
   January 2025 and how they are handled.
+- [Medallion layers](/docs/medallion.md): Bronze, Silver and Quarantine
+  schemas and quality rules.
+- [Gold runbook](/docs/gold.md): dbt models, commands and example queries;
+  metrics are defined in the [KPI dictionary](/docs/kpi_dictionary.md).
+- [Orchestration](/docs/orchestration.md): Dagster design and operator runbook.
+- [Dashboard](/docs/dashboard.md): how the dashboard reads Gold.
 - [CI/CD setup](/docs/ci-cd-setup.md): pipeline and security checks.
 
 ## Data source and credits
@@ -193,6 +229,8 @@ compose.yaml              RustFS service (Docker Compose)
 - Data: [NYC TLC Trip Record Data](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page),
   published by the New York City Taxi and Limousine Commission. Column
   meanings: [Yellow Trips Data Dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf).
-- **Mihail Goncharov**: profiling, storage adapter, ingestion pipeline and
-  tests.
+- **Mihail Goncharov**: dataset profiling, storage adapter, ingestion
+  pipeline, Bronze/Silver/Quarantine transforms and data quality rules, Gold
+  marts with dbt and DuckDB, Dagster orchestration, the dashboard, tests and
+  documentation.
 - **Alexandr Corneev**: mentor; infrastructure, CI/CD and project setup.

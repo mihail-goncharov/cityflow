@@ -233,9 +233,31 @@ Configuration, commands for the fixture, other months, example queries and
 the measured run are in [`docs/gold.md`](docs/gold.md); every metric is defined
 in [`docs/kpi_dictionary.md`](docs/kpi_dictionary.md).
 
-### 8. Dashboard (Streamlit)
+### 8. Orchestration (Dagster)
 
-Build the Gold marts first (section 7). Then start the dashboard:
+Dagster runs sections 5 to 7 for you: one monthly partition per month, then a
+Gold build from all published months. With the tunnel open, set `DAGSTER_HOME`
+to the **absolute** path of `orchestration/` (its `dagster.yaml` allows one run
+at a time) and start Dagster:
+
+```powershell
+$env:DAGSTER_HOME = "$PWD\orchestration"
+uv run dagster dev
+```
+
+In Bash: `DAGSTER_HOME="$PWD/orchestration" uv run dagster dev`. Open
+http://127.0.0.1:3000 and materialize a month from the UI. If the log says
+`Using temporary directory ... for storage`, `DAGSTER_HOME` is not set and the
+one-run limit is off.
+
+On the VM, the UI and the daemon run in Compose next to RustFS (profile
+`orchestration`), with a weekly schedule for the next published month.
+Backfills, retries, failure diagnosis and the VM setup are in the runbook,
+[`docs/orchestration.md`](docs/orchestration.md) section 10.
+
+### 9. Dashboard (Streamlit)
+
+Build the Gold marts first (section 7 or 8). Then start the dashboard:
 
 ```
 uv run streamlit run src/cityflow/dashboard/app.py
@@ -397,5 +419,8 @@ evening rush hour.
   commands, example queries and the January 2025 build.
 - [`docs/kpi_dictionary.md`](docs/kpi_dictionary.md): every Gold metric, with
   its SQL, unit, grain, rounding and limitations.
+- [`docs/orchestration.md`](docs/orchestration.md): the Dagster pipeline,
+  covering the asset graph, monthly partitions, reruns, retries, concurrency,
+  run metadata, the weekly schedule and the operator runbook.
 - [`docs/dashboard.md`](docs/dashboard.md): the Streamlit dashboard, covering
   how to run it, what it reads, data access, caching and its messages.
