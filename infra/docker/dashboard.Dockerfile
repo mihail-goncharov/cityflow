@@ -34,9 +34,14 @@ USER cityflow
 EXPOSE 8501
 
 # headless: no browser and no e-mail prompt; 0.0.0.0: reachable through the
-# published port; no usage statistics are sent.
+# published port; no usage statistics are sent. serverAddress only sets the
+# URL printed at start: without it Streamlit asks an outside service for the
+# machine's public IP. The code in the image never changes, so files are not
+# watched for a reload.
 CMD ["streamlit", "run", "src/cityflow/dashboard/app.py", \
      "--server.headless=true", \
      "--server.address=0.0.0.0", \
      "--server.port=8501", \
+     "--server.fileWatcherType=none", \
+     "--browser.serverAddress=localhost", \
      "--browser.gatherUsageStats=false"]

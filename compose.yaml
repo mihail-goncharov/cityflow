@@ -1,5 +1,6 @@
-# CityFlow — RustFS object storage (single-node / single-disk) and, with the
-# `orchestration` profile, the Dagster UI and daemon.
+# CityFlow — RustFS object storage (single-node / single-disk); with the
+# `orchestration` profile, the Dagster UI and daemon; with the `dashboard`
+# profile, the Streamlit dashboard.
 # Runtime: Docker Compose on laptop or CityFlow VM (Proxmox)
 # Persistent data stays outside Git in CITYFLOW_DATA_DIR.
 # RustFS SNSD is for development / learning, not high availability.
@@ -110,3 +111,40 @@ services:
       timeout: 30s
       retries: 3
       start_period: 120s
+
+  # The Streamlit dashboard (docs/dashboard.md, section 11). It reads only the
+  # Gold DuckDB file that the Dagster services build, so it needs no S3 keys
+  # and no RustFS. Start it with --profile dashboard.
+  dashboard:
+    profiles: ["dashboard"]
+    build:
+      context: .
+      dockerfile: infra/docker/dashboard.Dockerfile
+    image: cityflow-dashboard:local
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CITYFLOW_DUCKDB_PATH: /gold/cityflow.duckdb
+    # The folder Dagster writes Gold to, read-only: the dashboard never writes.
+    # The whole folder, not the file: a Gold build replaces the file, and a
+    # file mount would keep showing the old one.
+    volumes:
+      - "${CITYFLOW_DATA_DIR:-./.local/data}/gold:/gold:ro"
+    # Default: localhost-only, like RustFS and Dagster. Reach it through an SSH
+    # tunnel or bind DASHBOARD_BIND_IP to the VM's Tailscale IP in .env.
+    ports:
+      - "${DASHBOARD_BIND_IP:-127.0.0.1}:${DASHBOARD_PORT:-8501}:8501"
+    mem_limit: 1g
+    # The slim image has no curl, so Python asks Streamlit's health endpoint.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
