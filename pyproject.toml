@@ -56,15 +56,13 @@ warn_unused_ignores = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# The orchestration/ package sits at the repository root, outside src/.
-pythonpath = ["."]
 addopts = "--strict-markers -m 'not rustfs' --cov=cityflow --cov-report=term-missing --cov-report=html:htmlcov --cov-report=xml:coverage.xml"
 markers = [
     "rustfs: needs a running RustFS and S3_* environment; run explicitly with -m rustfs",
 ]
 
 [tool.dagster]
-module_name = "orchestration.definitions"
+module_name = "cityflow.orchestration.definitions"
 
 [tool.coverage.run]
 branch = true
