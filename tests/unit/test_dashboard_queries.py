@@ -6,8 +6,8 @@ import duckdb
 import pytest
 import streamlit as st
 
-from dashboard import queries
-from dashboard.data import NO_GOLD, GoldUnavailable
+from cityflow.dashboard import queries
+from cityflow.dashboard.data import NO_GOLD, GoldUnavailable
 
 
 def build_gold(database, pickup_dates):

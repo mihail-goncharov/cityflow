@@ -3,8 +3,8 @@ from datetime import date
 import duckdb
 import pytest
 
-from dashboard.data import run_query
-from dashboard.filters import Filters, where_clause
+from cityflow.dashboard.data import run_query
+from cityflow.dashboard.filters import Filters, where_clause
 
 # (pickup_date, pickup zone, drop-off zone, payment type) of each trip.
 TRIPS = [

@@ -6,12 +6,13 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from dashboard.app import NO_TRIPS
-from dashboard.config import Settings
-from dashboard.data import GOLD_OUTDATED, NO_GOLD
+from cityflow.dashboard import app as app_module
+from cityflow.dashboard.app import NO_TRIPS
+from cityflow.dashboard.config import Settings
+from cityflow.dashboard.data import GOLD_OUTDATED, NO_GOLD
 
-# AppTest resolves a relative path from this file's folder, so use an absolute one.
-APP = Path(__file__).resolve().parents[2] / "dashboard" / "app.py"
+# The page file itself; importing app.py runs nothing (it runs only as __main__).
+APP = Path(app_module.__file__)
 
 
 @pytest.fixture(autouse=True)

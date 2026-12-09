@@ -1,4 +1,4 @@
-from dashboard.config import DEFAULT_DUCKDB_PATH, load_settings
+from cityflow.dashboard.config import DEFAULT_DUCKDB_PATH, load_settings
 
 
 def test_duckdb_path_defaults_to_the_dbt_project(monkeypatch):

@@ -5,7 +5,13 @@ import sys
 import duckdb
 import pytest
 
-from dashboard.data import GOLD_BUSY, GOLD_OUTDATED, NO_GOLD, GoldUnavailable, run_query
+from cityflow.dashboard.data import (
+    GOLD_BUSY,
+    GOLD_OUTDATED,
+    NO_GOLD,
+    GoldUnavailable,
+    run_query,
+)
 
 
 @pytest.fixture

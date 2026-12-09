@@ -15,8 +15,8 @@ from pathlib import Path
 import polars as pl
 import streamlit as st
 
-from dashboard.config import Settings
-from dashboard.data import run_query
+from cityflow.dashboard.config import Settings
+from cityflow.dashboard.data import run_query
 
 # A new Gold build already misses the cache (above); the time limit only
 # keeps old entries from piling up in memory.

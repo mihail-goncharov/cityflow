@@ -51,7 +51,7 @@ extend-select = ["S"]
 
 [tool.mypy]
 python_version = "3.13"
-files = ["src/cityflow", "orchestration", "dashboard"]
+files = ["src/cityflow", "orchestration"]
 check_untyped_defs = true
 warn_return_any = true
 warn_unused_ignores = true
@@ -65,7 +65,7 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 # The orchestration/ package sits at the repository root, outside src/.
 pythonpath = ["."]
-addopts = "--strict-markers -m 'not rustfs' --cov=cityflow --cov=dashboard --cov-report=term-missing --cov-report=html:htmlcov --cov-report=xml:coverage.xml"
+addopts = "--strict-markers -m 'not rustfs' --cov=cityflow --cov-report=term-missing --cov-report=html:htmlcov --cov-report=xml:coverage.xml"
 markers = [
     "rustfs: needs a running RustFS and S3_* environment; run explicitly with -m rustfs",
 ]
@@ -75,7 +75,7 @@ module_name = "orchestration.definitions"
 
 [tool.coverage.run]
 branch = true
-source = ["cityflow", "dashboard"]
+source = ["cityflow"]
 relative_files = true
 
 [tool.coverage.report]

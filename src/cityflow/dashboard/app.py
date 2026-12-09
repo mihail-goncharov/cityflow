@@ -1,10 +1,10 @@
-"""Cityflow dashboard. Run: uv run python -m streamlit run dashboard/app.py"""
+"""Cityflow dashboard. Run: uv run streamlit run src/cityflow/dashboard/app.py"""
 
 import streamlit as st
 
-from dashboard import queries
-from dashboard.config import load_settings
-from dashboard.data import GoldUnavailable
+from cityflow.dashboard import queries
+from cityflow.dashboard.config import load_settings
+from cityflow.dashboard.data import GoldUnavailable
 
 NO_TRIPS = "Gold has no trips yet. Build Gold from at least one published Silver month."
 
