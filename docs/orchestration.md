@@ -207,9 +207,12 @@ the folder named in `DAGSTER_HOME`. With the variable unset, `dagster dev`
 starts a temporary instance (`.tmp_dagster_home_*`) with default settings and
 no run limit. To stop that from happening unnoticed, the code location calls
 `cityflow.orchestration.instance.check_dagster_home()` when it is loaded. It
-fails unless `DAGSTER_HOME` is the repository's `orchestration/` folder.
-Dagster loads the code location both at startup and in every run worker, so
-with the wrong value the UI shows a load error and no run can start.
+loads the instance from `DAGSTER_HOME` the way Dagster does and fails unless
+the result is a `QueuedRunCoordinator` with `max_concurrent_runs: 1`. It
+checks the setting, not the folder's location, so it also works from a
+non-editable install and from a deployed copy of `dagster.yaml`. Dagster
+loads the code location both at startup and in every run worker, so with the
+wrong value the UI shows a load error and no run can start.
 
 
 ## 8. Run metadata
@@ -278,7 +281,7 @@ This section is written once the commands exist. It will contain:
 |---|---|---|
 | `S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | environment | Same variables as ingestion; read once by the storage resource |
 | `CITYFLOW_SILVER_ROOT`, `CITYFLOW_DUCKDB_PATH` | environment | Same as dbt ([`gold.md`](gold.md), section 2); the Gold asset sets `CITYFLOW_SILVER_ROOT` to the bucket's Silver prefix |
-| `DAGSTER_HOME` | environment (`.env`) | Absolute path to the repository's `orchestration/` folder. `dagster.yaml` there is tracked in Git; the SQLite run history Dagster writes beside it is ignored. Any other value is rejected when the code location loads (section 7) |
+| `DAGSTER_HOME` | environment (`.env`) | Absolute path to the repository's `orchestration/` folder. `dagster.yaml` there is tracked in Git; the SQLite run history Dagster writes beside it is ignored. The code location refuses to load if the variable is unset, relative, or points at a folder whose `dagster.yaml` lacks the one-run limit (section 7) |
 | `max_concurrent_runs` | `dagster.yaml` | 1 |
 
 The dbt target is `rustfs` for real runs and `dev` (local Silver files) in tests,
