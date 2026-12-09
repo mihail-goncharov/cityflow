@@ -2,7 +2,11 @@
 
 import streamlit as st
 
+from dashboard import queries
 from dashboard.config import load_settings
+from dashboard.data import GoldUnavailable
+
+NO_TRIPS = "Gold has no trips yet. Build Gold from at least one published Silver month."
 
 
 def main() -> None:
@@ -15,10 +19,22 @@ def main() -> None:
         st.header("Filters")
         st.caption("Filters come in a later step.")
 
-    if not settings.duckdb_path.exists():
-        st.info("No Gold data yet. Build Gold with Dagster first (docs/orchestration.md).")
+    # Gold is missing, being rebuilt or out of date: say so instead of a traceback.
+    try:
+        period = queries.date_range(settings.duckdb_path)
+    except GoldUnavailable as error:
+        st.warning(str(error))
         return
-    st.success("Gold database found. KPIs and charts come in later steps.")
+    if period is None:
+        st.info(NO_TRIPS)
+        return
+    first, last = period
+    st.success(
+        f"Gold has trips from {first.day} {first:%b %Y} to {last.day} {last:%b %Y}. "
+        "KPIs and charts come in later steps."
+    )
 
 
-main()
+# Streamlit runs this file as __main__; importing it (in tests) runs nothing.
+if __name__ == "__main__":
+    main()

@@ -242,8 +242,10 @@ uv run python -m streamlit run dashboard/app.py
 ```
 
 Open http://localhost:8501. The dashboard reads only the Gold DuckDB file:
-`CITYFLOW_DUCKDB_PATH` if set, otherwise `dbt/cityflow.duckdb`. Without that
-file it starts and says that there is no Gold data yet.
+`CITYFLOW_DUCKDB_PATH` if set, otherwise `dbt/cityflow.duckdb`. It shows the
+period Gold covers, or a message when Gold is missing, being rebuilt or out of
+date. Data access, caching and the messages are in
+[`docs/dashboard.md`](docs/dashboard.md).
 
 Start it with `python -m streamlit`, not `streamlit` alone: only then is the
 project root on Python's import path, so `app.py` can import the `dashboard`
@@ -399,3 +401,5 @@ evening rush hour.
   commands, example queries and the January 2025 build.
 - [`docs/kpi_dictionary.md`](docs/kpi_dictionary.md): every Gold metric, with
   its SQL, unit, grain, rounding and limitations.
+- [`docs/dashboard.md`](docs/dashboard.md): the Streamlit dashboard, covering
+  how to run it, what it reads, data access, caching and its messages.
