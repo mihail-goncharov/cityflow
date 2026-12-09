@@ -47,3 +47,80 @@ sources:
             description: Metered fare in integer US cents.
           - name: total_amount_cents
             description: Total amount charged to passengers in integer US cents. Can be negative.
+
+      - name: quality_summaries
+        description: >
+          The transform's quality summary of every month in source_months
+          (docs/medallion.md section 7.5): input, accepted and rejected rows,
+          and how many rows each reject rule caught. One JSON file per month,
+          quality_summary.json next to the month's Silver Parquet file. Only the
+          listed columns are read; rule_counts is a map from rule to rows.
+        config:
+          # The transform writes this file with the Silver data, so in Dagster it
+          # belongs to the silver/yellow_trips asset, not to an asset of its own.
+          meta:
+            dagster:
+              asset_key: ["silver", "yellow_trips"]
+          # dbt-duckdb fills this text in with str.format, so the column types
+          # are given with struct_pack(...) instead of a {...} literal.
+          external_location: >-
+            read_json([{% for month in var('source_months') %}'{{ env_var('CITYFLOW_SILVER_ROOT', 'CITYFLOW_SILVER_ROOT_is_not_set').rstrip('/') }}/year={{ month[:4] }}/month={{ month[5:] }}/quality_summary.json'{{ ', ' if not loop.last }}{% endfor %}], columns=struct_pack(source_month := 'varchar', input_rows := 'bigint', accepted_rows := 'bigint', rejected_rows := 'bigint', rule_counts := 'map(varchar, bigint)'))
+        columns:
+          - name: source_month
+            description: Month of the summary, YYYY-MM.
+            data_tests:
+              - not_null
+              - unique
+          - name: input_rows
+            description: Bronze rows of the month.
+            data_tests:
+              - not_null
+          - name: accepted_rows
+            description: Rows that reached Silver.
+            data_tests:
+              - not_null
+          - name: rejected_rows
+            description: Rows that went to Quarantine.
+            data_tests:
+              - not_null
+          - name: rule_counts
+            description: >
+              Rows each reject rule caught, by rule name, with 0 for a rule that
+              did not fire. A row that broke two rules counts under both.
+            data_tests:
+              - not_null
+
+      - name: manifests
+        description: >
+          The Silver manifest of every month in source_months
+          (docs/medallion.md section 2): when the month was processed and that
+          it is published. One manifest.json per month, next to the Silver
+          Parquet file.
+        config:
+          # The transform writes this file with the Silver data, so in Dagster it
+          # belongs to the silver/yellow_trips asset, not to an asset of its own.
+          meta:
+            dagster:
+              asset_key: ["silver", "yellow_trips"]
+          external_location: >-
+            read_json([{% for month in var('source_months') %}'{{ env_var('CITYFLOW_SILVER_ROOT', 'CITYFLOW_SILVER_ROOT_is_not_set').rstrip('/') }}/year={{ month[:4] }}/month={{ month[5:] }}/manifest.json'{{ ', ' if not loop.last }}{% endfor %}], columns=struct_pack(source_month := 'varchar', row_count := 'bigint', processed_at := 'timestamptz', publication_status := 'varchar'))
+        columns:
+          - name: source_month
+            description: Month of the manifest, YYYY-MM.
+            data_tests:
+              - not_null
+              - unique
+          - name: row_count
+            description: Rows in the month's Silver file.
+            data_tests:
+              - not_null
+          - name: processed_at
+            description: When the transform wrote the month's Silver file (UTC).
+            data_tests:
+              - not_null
+          - name: publication_status
+            description: Always published, because Gold reads only published months.
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ["published"]

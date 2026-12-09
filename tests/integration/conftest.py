@@ -52,18 +52,18 @@ class MotoStorage(S3StorageResource):
         return S3StorageAdapter(self.bucket, boto3.client("s3", region_name="us-east-1"))
 
     def silver_root(self) -> str:
-        """Copy every Silver Parquet file to the local folder and return it.
+        """Copy every Silver object to the local folder and return it.
 
         The folder gets the same year=<YYYY>/month=<MM>/ layout as the bucket,
-        which is what the dbt source reads (dbt/models/staging/_sources.yml).
+        which is what the dbt sources read (dbt/models/staging/_sources.yml):
+        the Parquet file, manifest.json and quality_summary.json.
         """
         adapter = self.get_adapter()
         root = Path(self.local_silver_root)
         for key in adapter.list_objects(SILVER_PREFIX):
-            if key.endswith(".parquet"):
-                target = root / key.removeprefix(SILVER_PREFIX)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                adapter.download_object(key, target)
+            target = root / key.removeprefix(SILVER_PREFIX)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            adapter.download_object(key, target)
         return str(root)
 
 

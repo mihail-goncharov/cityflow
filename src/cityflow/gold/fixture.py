@@ -8,6 +8,8 @@ Usage: python -m cityflow.gold.fixture <out_dir> [--variant trips|empty|invalid_
 """
 
 import argparse
+import dataclasses
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, get_args
@@ -16,11 +18,23 @@ import polars as pl
 
 from cityflow.ingestion.pipeline import build_object_key
 from cityflow.transform.bronze import to_bronze
-from cityflow.transform.layers import DATASET_PATH, build_layer_key
+from cityflow.transform.layer_manifest import (
+    build_layer_manifest,
+    layer_manifest_to_json,
+)
+from cityflow.transform.layers import (
+    DATASET_PATH,
+    build_layer_key,
+    build_layer_manifest_key,
+    build_quality_summary_key,
+)
 from cityflow.transform.silver import to_silver
-from cityflow.transform.split import split_accepted_rejected
+from cityflow.transform.split import REJECT_REASONS_COLUMN, split_accepted_rejected
+from cityflow.transform.summary import build_quality_summary
 
 FIXTURE_MONTH = "2025-01"
+FIXTURE_SHA256 = "0" * 64
+FIXTURE_RAW_KEY = build_object_key(FIXTURE_MONTH, f"yellow_tripdata_{FIXTURE_MONTH}.parquet")
 
 # A pickup zone that is not in taxi_zone_lookup.csv. Real Silver cannot contain
 # it (the reject rules allow only 1 to 265); the invalid_zone variant uses it to
@@ -135,7 +149,7 @@ def build_silver_fixture(trips: pl.DataFrame, month: str = FIXTURE_MONTH) -> pl.
         trips.lazy(),
         month=month,
         source_object_key=build_object_key(month, f"yellow_tripdata_{month}.parquet"),
-        source_sha256="0" * 64,
+        source_sha256=FIXTURE_SHA256,
         ingested_at="2025-02-01T00:00:00+00:00",
     )
     accepted, rejected = split_accepted_rejected(bronze, month)
@@ -151,7 +165,9 @@ def write_silver_fixture(out_dir: Path, *, variant: Variant = "trips") -> Path:
 
     The file goes to <out_dir>/silver/nyc_tlc/yellow_taxi/year=YYYY/month=MM/,
     as in the bucket, so dbt reads it with
-    CITYFLOW_SILVER_ROOT=<out_dir>/silver/nyc_tlc/yellow_taxi.
+    CITYFLOW_SILVER_ROOT=<out_dir>/silver/nyc_tlc/yellow_taxi. The month's
+    published manifest.json and quality_summary.json are written next to it,
+    as the transform does, because Gold reads them too (docs/gold.md).
 
     Variants: "trips" writes all fixture trips; "empty" writes the same
     columns with no rows; "invalid_zone" writes all trips but gives trip 0
@@ -173,7 +189,38 @@ def write_silver_fixture(out_dir: Path, *, variant: Variant = "trips") -> Path:
     path = out_dir / build_layer_key("silver", FIXTURE_MONTH)
     path.parent.mkdir(parents=True, exist_ok=True)
     silver.write_parquet(path)
+    write_silver_metadata(out_dir, path, silver)
     return path
+
+
+def write_silver_metadata(out_dir: Path, path: Path, silver: pl.DataFrame) -> None:
+    """Write the published manifest and the quality summary of the fixture month.
+
+    Both are built by the transform's own functions, so their format cannot
+    drift. Every fixture trip is accepted, so no rule fires.
+    """
+    no_rejections = pl.LazyFrame(schema={REJECT_REASONS_COLUMN: pl.List(pl.String)})
+    summary = build_quality_summary(
+        month=FIXTURE_MONTH,
+        source_sha256=FIXTURE_SHA256,
+        input_rows=silver.height,
+        silver=silver.lazy(),
+        rejected=no_rejections,
+    )
+    (out_dir / build_quality_summary_key(FIXTURE_MONTH)).write_text(json.dumps(summary))
+
+    manifest = build_layer_manifest(
+        layer="silver",
+        month=FIXTURE_MONTH,
+        local_path=path,
+        source_object_key=FIXTURE_RAW_KEY,
+        source_sha256=FIXTURE_SHA256,
+        row_count=silver.height,
+    )
+    published = dataclasses.replace(manifest, publication_status="published")
+    (out_dir / build_layer_manifest_key("silver", FIXTURE_MONTH)).write_bytes(
+        layer_manifest_to_json(published)
+    )
 
 
 def silver_root(out_dir: Path) -> Path:

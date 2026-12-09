@@ -1,3 +1,4 @@
+import json
 from datetime import date
 
 import polars as pl
@@ -109,6 +110,19 @@ def test_write_uses_the_silver_storage_layout(tmp_path) -> None:
     expected = silver_root(tmp_path) / "year=2025" / "month=01" / "yellow_tripdata.parquet"
     assert path == expected
     assert_frame_equal(pl.read_parquet(path), build_silver_fixture(fixture_trips()))
+
+
+@pytest.mark.parametrize(("variant", "rows"), [("trips", 9), ("empty", 0)])
+def test_write_adds_the_manifest_and_quality_summary(tmp_path, variant, rows) -> None:
+    path = write_silver_fixture(tmp_path, variant=variant)
+
+    manifest = json.loads((path.parent / "manifest.json").read_text())
+    summary = json.loads((path.parent / "quality_summary.json").read_text())
+    assert manifest["publication_status"] == "published"
+    assert manifest["row_count"] == rows
+    assert summary["input_rows"] == summary["accepted_rows"] == rows
+    assert summary["rejected_rows"] == 0
+    assert set(summary["rule_counts"].values()) == {0}
 
 
 def test_write_empty_keeps_the_columns_without_rows(tmp_path, silver) -> None:
