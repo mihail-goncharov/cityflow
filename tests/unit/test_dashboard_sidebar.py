@@ -15,7 +15,7 @@ from cityflow.dashboard.sidebar import (
     selected_dates,
     zone_labels,
 )
-from tests.dashboard_gold import build_gold
+from tests.dashboard_gold import build_gold, trip
 
 APP = Path(app_module.__file__)
 FIRST, LAST = date(2025, 1, 1), date(2025, 2, 28)
@@ -32,7 +32,7 @@ def empty_cache():
 def app(monkeypatch, tmp_path) -> AppTest:
     """The page on a small Gold file whose trips run from FIRST to LAST."""
     gold = tmp_path / "cityflow.duckdb"
-    build_gold(gold, [FIRST, date(2025, 1, 15), LAST])
+    build_gold(gold, [trip(pickup_date=day) for day in (FIRST, date(2025, 1, 15), LAST)])
     monkeypatch.setenv("CITYFLOW_DUCKDB_PATH", str(gold))
     app = AppTest.from_file(str(APP)).run()
     assert not app.exception
@@ -82,7 +82,12 @@ def test_the_filters_offer_what_gold_holds(app):
     assert app.multiselect(key=PICKUP_KEY).value == []
     assert "Corona (Queens) #56" in app.multiselect(key=PICKUP_KEY).options
     assert app.multiselect(key=DROPOFF_KEY).options == app.multiselect(key=PICKUP_KEY).options
-    assert app.multiselect(key=PAYMENT_KEY).options == ["Credit card", "Cash", "Dispute"]
+    assert app.multiselect(key=PAYMENT_KEY).options == [
+        "Flex Fare trip",
+        "Credit card",
+        "Cash",
+        "Dispute",
+    ]
 
 
 def test_reset_brings_back_the_defaults(app):

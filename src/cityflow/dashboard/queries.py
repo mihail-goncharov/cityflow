@@ -9,6 +9,7 @@ Errors are not cached: a GoldUnavailable reaches the page, and the next run
 tries again.
 """
 
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import streamlit as st
 
 from cityflow.dashboard.config import Settings
 from cityflow.dashboard.data import run_query
+from cityflow.dashboard.filters import Filters, where_clause
 
 # A new Gold build already misses the cache (above); the time limit only
 # keeps old entries from piling up in memory.
@@ -44,6 +46,34 @@ def zones(database: Path) -> pl.DataFrame:
 def payment_types(database: Path) -> pl.DataFrame:
     """Every payment type code: payment_type, payment_type_name."""
     return _payment_types(database, gold_version(database))
+
+
+@dataclass(frozen=True)
+class Kpis:
+    """The six dashboard KPIs (docs/kpi_dictionary.md, section 6)."""
+
+    trips: int
+    total_charged_cents: int
+    avg_distance_miles: float
+    avg_duration_seconds: float
+    avg_fare_cents: int
+    # None when the filtered trips include no credit card trip.
+    avg_card_tip_cents: int | None
+
+
+def average_cents(total_cents: int, count: int) -> int:
+    """total / count in whole cents, half away from zero, with integers only.
+
+    The same rule as avg_fare_cents in the marts: 2,001 cents over 2 trips is
+    1,001, and -2,001 over 2 is -1,001. count must be above 0.
+    """
+    sign = -1 if total_cents < 0 else 1
+    return sign * ((2 * abs(total_cents) + count) // (2 * count))
+
+
+def kpis(database: Path, filters: Filters) -> Kpis | None:
+    """The KPIs over the trips that match the filters, or None if none do."""
+    return _kpis(database, gold_version(database), filters)
 
 
 # The version arguments are unused in the bodies: they exist to be part of
@@ -76,4 +106,37 @@ def _payment_types(database: Path, version: float | None) -> pl.DataFrame:
     return run_query(
         database,
         "select payment_type, payment_type_name from dim_payment_type order by payment_type",
+    )
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def _kpis(database: Path, version: float | None, filters: Filters) -> Kpis | None:
+    where, params = where_clause(filters)
+    # where_clause builds only fixed column names and ? placeholders.
+    sql = f"""
+        with trips as (select * from fct_trips {where})
+        select
+            count(*) as trips,
+            sum(total_amount_cents)::bigint as total_charged_cents,
+            avg(trip_distance_miles) as avg_distance_miles,
+            avg(trip_duration_seconds) as avg_duration_seconds,
+            sum(fare_amount_cents)::bigint as total_fare_cents,
+            count(*) filter (where payment_type = 1) as card_trips,
+            sum(tip_amount_cents) filter (where payment_type = 1)::bigint as card_tip_cents
+        from trips
+    """  # noqa: S608
+    row = run_query(database, sql, params).row(0, named=True)
+    if row["trips"] == 0:
+        return None
+    return Kpis(
+        trips=row["trips"],
+        total_charged_cents=row["total_charged_cents"],
+        avg_distance_miles=round(row["avg_distance_miles"], 2),
+        avg_duration_seconds=round(row["avg_duration_seconds"], 1),
+        avg_fare_cents=average_cents(row["total_fare_cents"], row["trips"]),
+        avg_card_tip_cents=(
+            average_cents(row["card_tip_cents"], row["card_trips"])
+            if row["card_trips"]
+            else None
+        ),
     )

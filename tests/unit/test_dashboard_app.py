@@ -7,10 +7,11 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from cityflow.dashboard import app as app_module
-from cityflow.dashboard.app import NO_TRIPS
+from cityflow.dashboard.app import NO_MATCH, NO_TRIPS
 from cityflow.dashboard.config import Settings
 from cityflow.dashboard.data import GOLD_OUTDATED, NO_GOLD
-from tests.dashboard_gold import build_gold
+from cityflow.dashboard.sidebar import PAYMENT_KEY
+from tests.dashboard_gold import build_gold, trip
 
 # The page file itself; importing app.py runs nothing (it runs only as __main__).
 APP = Path(app_module.__file__)
@@ -31,14 +32,35 @@ def run_app(monkeypatch, database: Path) -> AppTest:
     return app
 
 
-def test_app_with_gold_shows_its_period(monkeypatch, tmp_path):
+def test_app_with_gold_shows_its_period_and_the_kpis(monkeypatch, tmp_path):
     gold = tmp_path / "cityflow.duckdb"
-    build_gold(gold, [date(2025, 2, 28), date(2025, 1, 1)])
+    build_gold(gold, [trip(pickup_date=date(2025, 2, 28)), trip(pickup_date=date(2025, 1, 1))])
 
     app = run_app(monkeypatch, gold)
 
-    assert "from 1 Jan 2025 to 28 Feb 2025" in app.success[0].value
+    assert any("1 Jan 2025 to 28 Feb 2025" in caption.value for caption in app.caption)
+    assert [metric.label for metric in app.metric] == [
+        "Trips",
+        "Total charged",
+        "Average distance",
+        "Average duration",
+        "Average fare",
+        "Average card tip",
+    ]
+    assert app.metric[0].value == "2"
     assert not app.warning
+
+
+def test_filters_that_match_no_trip_show_a_message_instead_of_kpis(monkeypatch, tmp_path):
+    gold = tmp_path / "cityflow.duckdb"
+    build_gold(gold, [trip(payment_type=1)])
+    app = run_app(monkeypatch, gold)
+
+    app.multiselect(key=PAYMENT_KEY).set_value([2]).run()
+
+    assert not app.exception
+    assert app.info[0].value == NO_MATCH
+    assert not app.metric
 
 
 def test_app_without_gold_says_so(monkeypatch, tmp_path):

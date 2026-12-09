@@ -1,8 +1,8 @@
 # Dashboard: Streamlit on Gold
 
-**Status:** in progress for AB#7. The application frame and the data access
-layer are implemented; the filters, KPIs, charts, the pipeline status page and
-the Docker service come next (section 8).
+**Status:** in progress for AB#7. The application frame, the data access
+layer, the sidebar filters and the KPIs are implemented; the charts, the
+pipeline status page and the Docker service come next (section 9).
 
 The dashboard is a Streamlit application in the `cityflow.dashboard` package
 (`src/cityflow/dashboard/`). It reads **only Gold**
@@ -51,7 +51,8 @@ never loads all trips into Python.
 | `src/cityflow/dashboard/data.py` | `run_query`: one read-only query on the Gold file, and `GoldUnavailable` (section 4). |
 | `src/cityflow/dashboard/filters.py` | `Filters` and `where_clause` (section 4). |
 | `src/cityflow/dashboard/sidebar.py` | The filter widgets and the reset button; returns a `Filters` (section 4). |
-| `src/cityflow/dashboard/queries.py` | Cached Gold queries (section 5): `date_range`, `zones`, `payment_types`. |
+| `src/cityflow/dashboard/queries.py` | Cached Gold queries (section 5): `date_range`, `zones`, `payment_types`, `kpis`. |
+| `src/cityflow/dashboard/kpi_cards.py` | The row of KPI cards and how values are shown: dollars, minutes, miles (section 7). |
 
 
 ## 4. Data access
@@ -115,16 +116,48 @@ The page shows a message instead of a traceback when it cannot show data:
 | The file is held by a writer | `duckdb.IOException` on opening | "Gold cannot be opened right now, most likely because Dagster is rebuilding it. Try again in a minute." |
 | A table is missing (Gold built before the table existed) | `duckdb.CatalogException` | "Gold is out of date: a table the dashboard needs is missing. Rebuild Gold with Dagster." |
 | Gold has no trips | `date_range` returns nothing | "Gold has no trips yet. Build Gold from at least one published Silver month." |
+| The filters match no trip | `kpis` returns nothing | "No trips match these filters. Change or reset the filters in the sidebar." |
 
 The first three are `GoldUnavailable` (`src/cityflow/dashboard/data.py`), shown as a warning.
 A missing and a locked file both raise `duckdb.IOException`, so `run_query`
 checks that the file exists before it opens it.
 
 
-## 7. Tests
+## 7. KPIs
 
-Unit tests build a small DuckDB file in a temporary folder with only the
-tables a test needs, so they need neither dbt nor real data:
+Six cards in one row, over the trips that match the filters. Their definitions,
+including why the page says "Total charged" and averages the tip over card
+trips only, are in [`kpi_dictionary.md`](kpi_dictionary.md), section 6.
+
+| Card | Shown as |
+|---|---|
+| Trips | thousands separators: `6,556,228` |
+| Total charged | whole dollars: `$175,102,952`; its help text says it is not revenue |
+| Average distance | miles, 2 decimals: `3.15 mi` |
+| Average duration | minutes, 1 decimal: `14.9 min` |
+| Average fare | dollars and cents: `$17.99` |
+| Average card tip | dollars and cents: `$4.08`; `–` when the filters leave no card trip |
+
+- All six come from **one** query (`queries.kpis`): the card tip uses
+  `count(*) filter (where payment_type = 1)`, so no second pass is needed.
+  Over all 6.5 million trips of January and February 2025 it takes about
+  110 ms without the cache.
+- Money stays in integer cents until it is shown. Averages of cents are
+  rounded with `average_cents`, half away from zero with integers only, the
+  rule of `avg_fare_cents` in the marts; whole dollars use the same rule.
+- Turning cents into dollars and seconds into minutes happens only in
+  `kpi_cards.py`.
+
+The example values are from the January and February 2025 Gold build, with no
+filter.
+
+
+## 8. Tests
+
+Unit tests build a small DuckDB file in a temporary folder, so they need
+neither dbt nor real data. `tests/dashboard_gold.py` writes `fct_trips` and the
+two lookup tables; `trip()` fills every column with a default, so a test names
+only the columns it is about:
 
 | File | What it checks |
 |---|---|
@@ -132,13 +165,15 @@ tables a test needs, so they need neither dbt nor real data:
 | `tests/unit/test_dashboard_data.py` | A parameterised query; the file is free for a writer after a query; the missing, locked (a second process holds it for writing) and out-of-date messages |
 | `tests/unit/test_dashboard_filters.py` | The exact SQL and parameters, and which trips each filter and combination selects |
 | `tests/unit/test_dashboard_queries.py` | The query results; a repeated query is not sent to DuckDB; a rebuilt file is; an error is not cached |
-| `tests/unit/test_dashboard_app.py` | The page with Streamlit's `AppTest`: the Gold period, and each message |
+| `tests/unit/test_dashboard_sidebar.py` | Zone labels, a half-picked date range, the options the widgets offer, and Reset filters |
+| `tests/unit/test_dashboard_kpis.py` | The six KPIs worked out by hand on four trips, filtered KPIs, no card tip without card trips, the rounding and the display formats |
+| `tests/unit/test_dashboard_app.py` | The page with Streamlit's `AppTest`: the Gold period, the six cards, and each message |
 
 
-## 8. Next steps
+## 9. Next steps
 
 | Step | Issue task |
 |---|---|
-| Sidebar filters, 6 KPIs and 8 charts | 7.3, 7.4, 7.5 |
+| 8 charts | 7.4 |
 | Data quality and pipeline status page | 7.6 |
 | Docker image, Compose service, screenshots | 7.7 |

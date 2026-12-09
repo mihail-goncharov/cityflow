@@ -1,13 +1,33 @@
 """A small Gold DuckDB file for the dashboard tests, built without dbt.
 
-It has only the tables and columns the dashboard reads so far, with the same
-names and types as the dbt models (docs/gold.md).
+It has the tables the dashboard reads, with the same column names and types as
+the dbt models (docs/gold.md). Trips are written with trip(), which fills
+every column with a default so a test names only what it is about.
 """
 
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import duckdb
+
+FCT_TRIPS_COLUMNS = {
+    "source_month": "varchar",
+    "source_row_id": "bigint",
+    "pickup_date": "date",
+    "pickup_hour": "tinyint",
+    "pickup_location_id": "integer",
+    "dropoff_location_id": "integer",
+    "payment_type": "bigint",
+    "trip_distance_miles": "double",
+    "trip_duration_seconds": "bigint",
+    "fare_amount_cents": "bigint",
+    "tip_amount_cents": "bigint",
+    "total_amount_cents": "bigint",
+}
+
+# Only ? placeholders are added to the text; the values are parameters.
+INSERT_TRIP = f"insert into fct_trips values ({', '.join('?' for _ in FCT_TRIPS_COLUMNS)})"  # noqa: S608
 
 # Zones 56 and 57 share the name "Corona" in the TLC lookup.
 ZONES = [
@@ -17,16 +37,37 @@ ZONES = [
     (161, "Manhattan", "Midtown Center", False),
     (264, "Unknown", "N/A", True),
 ]
-PAYMENT_TYPES = [(1, "Credit card"), (2, "Cash"), (4, "Dispute")]
+PAYMENT_TYPES = [(0, "Flex Fare trip"), (1, "Credit card"), (2, "Cash"), (4, "Dispute")]
 
 
-def build_gold(database: Path, pickup_dates: list[date]) -> None:
-    """Write fct_trips with these pickup dates, and the two lookup tables."""
+def trip(**overrides: Any) -> dict[str, Any]:
+    """One fct_trips row: a 10-minute card trip from Midtown to JFK on 15 January."""
+    row: dict[str, Any] = {
+        "pickup_date": date(2025, 1, 15),
+        "pickup_hour": 10,
+        "pickup_location_id": 161,
+        "dropoff_location_id": 132,
+        "payment_type": 1,
+        "trip_distance_miles": 2.0,
+        "trip_duration_seconds": 600,
+        "fare_amount_cents": 1000,
+        "tip_amount_cents": 200,
+        "total_amount_cents": 1500,
+    }
+    row.update(overrides)
+    return row
+
+
+def build_gold(database: Path, trips: list[dict[str, Any]]) -> None:
+    """Write fct_trips with these trips, and the two lookup tables."""
+    columns = ", ".join(f"{name} {kind}" for name, kind in FCT_TRIPS_COLUMNS.items())
     connection = duckdb.connect(str(database))
     try:
-        connection.execute("create table fct_trips (pickup_date date)")
-        for pickup_date in pickup_dates:
-            connection.execute("insert into fct_trips values (?)", [pickup_date])
+        connection.execute(f"create table fct_trips ({columns})")
+        for row_id, row in enumerate(trips):
+            values = {"source_month": f"{row['pickup_date']:%Y-%m}", "source_row_id": row_id}
+            values.update(row)
+            connection.execute(INSERT_TRIP, [values[name] for name in FCT_TRIPS_COLUMNS])
         connection.execute(
             "create table dim_zone (location_id integer, borough varchar,"
             " zone varchar, is_unknown_zone boolean)"

@@ -5,9 +5,11 @@ import streamlit as st
 from cityflow.dashboard import queries
 from cityflow.dashboard.config import load_settings
 from cityflow.dashboard.data import GoldUnavailable
+from cityflow.dashboard.kpi_cards import render_kpis
 from cityflow.dashboard.sidebar import render_filters
 
 NO_TRIPS = "Gold has no trips yet. Build Gold from at least one published Silver month."
+NO_MATCH = "No trips match these filters. Change or reset the filters in the sidebar."
 
 
 def main() -> None:
@@ -23,16 +25,18 @@ def main() -> None:
             st.info(NO_TRIPS)
             return
         # The filters need Gold's period for the date range, so they come after it.
-        # The KPIs and charts (later steps) use the Filters it returns.
-        render_filters(settings.duckdb_path, period)
+        filters = render_filters(settings.duckdb_path, period)
+        kpis = queries.kpis(settings.duckdb_path, filters)
     except GoldUnavailable as error:
         st.warning(str(error))
         return
+
     first, last = period
-    st.success(
-        f"Gold has trips from {first.day} {first:%b %Y} to {last.day} {last:%b %Y}. "
-        "KPIs and charts come in later steps."
-    )
+    st.caption(f"Gold covers {first.day} {first:%b %Y} to {last.day} {last:%b %Y}.")
+    if kpis is None:
+        st.info(NO_MATCH)
+        return
+    render_kpis(kpis)
 
 
 # Streamlit runs this file as __main__; importing it (in tests) runs nothing.
