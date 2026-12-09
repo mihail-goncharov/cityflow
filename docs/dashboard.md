@@ -51,7 +51,8 @@ never loads all trips into Python.
 | `src/cityflow/dashboard/data.py` | `run_query`: one read-only query on the Gold file, and `GoldUnavailable` (section 4). |
 | `src/cityflow/dashboard/filters.py` | `Filters` and `where_clause` (section 4). |
 | `src/cityflow/dashboard/sidebar.py` | The filter widgets and the reset button; returns a `Filters` (section 4). |
-| `src/cityflow/dashboard/queries.py` | Cached Gold queries (section 5): `date_range`, `zones`, `payment_types`, `kpis`. |
+| `src/cityflow/dashboard/queries.py` | Cached Gold queries (section 5): `date_range`, `zones`, `payment_types`, `kpis`, and `cached_query` for any other query. |
+| `src/cityflow/dashboard/chart_queries.py` | Queries behind the eight charts, one function each: `daily_trips`, `hourly_trips`, `weekday_trips`, `payment_type_totals`, `top_pickup_zones`, `top_dropoff_zones`, `fare_by_distance` ([`kpi_dictionary.md`](kpi_dictionary.md), section 7). Cached with `queries.cached_query`. |
 | `src/cityflow/dashboard/kpi_cards.py` | The row of KPI cards and how values are shown: dollars, minutes, miles (section 7). |
 
 
@@ -166,6 +167,7 @@ only the columns it is about:
 | `tests/unit/test_dashboard_filters.py` | The exact SQL and parameters, and which trips each filter and combination selects |
 | `tests/unit/test_dashboard_queries.py` | The query results; a repeated query is not sent to DuckDB; a rebuilt file is; an error is not cached |
 | `tests/unit/test_dashboard_sidebar.py` | Zone labels, a half-picked date range, the options the widgets offer, and Reset filters |
+| `tests/unit/test_dashboard_chart_queries.py` | Every chart query worked out by hand on five trips: the average per weekday date, the payment filter with the join, unknown zones left out of the rankings, ties, the distance band bounds and rounding, and empty results |
 | `tests/unit/test_dashboard_kpis.py` | The six KPIs worked out by hand on four trips, filtered KPIs, no card tip without card trips, the rounding and the display formats |
 | `tests/unit/test_dashboard_app.py` | The page with Streamlit's `AppTest`: the Gold period, the six cards, and each message |
 

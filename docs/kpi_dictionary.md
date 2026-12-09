@@ -197,3 +197,21 @@ out too: the payment method of a Flex Fare trip is not recorded, and only
 **Empty result.** When the filters match no trip, the page shows "No trips
 match these filters" instead of the KPIs; no average is computed from zero
 trips.
+
+
+## 7. Chart measures
+
+The eight dashboard charts use only the measures above, grouped differently.
+Each is computed over the trips that match the sidebar filters
+(`src/cityflow/dashboard/chart_queries.py`).
+
+| Chart | Grouped by | Measure | Notes |
+|---|---|---|---|
+| Daily trips | `pickup_date` | trips | A date without trips has no point. |
+| Total charged over time | `pickup_date` | total charged | The issue's "revenue trend"; not revenue (section 2). |
+| Trips by hour | `pickup_hour`, 0 to 23 | trips | An hour without trips has no bar. |
+| Trips by day of week | ISO weekday, Monday first | average trips per day: trips / days | `days` is the number of dates of that weekday among the filtered trips. January 2025 has five Wednesdays, Thursdays and Fridays and four of every other day, so raw totals would make those days look busier. A date on which the filters match no trip is not counted. |
+| Total charged by payment type | `payment_type`, named from `dim_payment_type` | total charged, and trips | The issue's "revenue by payment type". |
+| Top 10 pickup zones | `pickup_location_id`, named from `dim_zone` | trips | Zones 264 and 265 are left out of the ranking ([`gold.md`](gold.md), section 3). Ties go to the lower zone ID. |
+| Top 10 drop-off zones | `dropoff_location_id` | trips | As for pickups. |
+| Average fare by distance | distance band: 0–1, 1–2, 2–3, 3–5, 5–10, 10–20, 20+ miles, lower bound included | average fare in whole cents, half away from zero | A band without trips is not listed. |

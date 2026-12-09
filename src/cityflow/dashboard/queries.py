@@ -76,6 +76,15 @@ def kpis(database: Path, filters: Filters) -> Kpis | None:
     return _kpis(database, gold_version(database), filters)
 
 
+def cached_query(database: Path, sql: str, params: list[object]) -> pl.DataFrame:
+    """Run a Gold query, cached until the next Gold build.
+
+    The SQL text and the parameters are part of the cache key, so different
+    queries never share a cached result.
+    """
+    return _cached_query(database, gold_version(database), sql, tuple(params))
+
+
 # The version arguments are unused in the bodies: they exist to be part of
 # the cache key. A leading underscore would make Streamlit leave them out.
 
@@ -140,3 +149,10 @@ def _kpis(database: Path, version: float | None, filters: Filters) -> Kpis | Non
             else None
         ),
     )
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def _cached_query(
+    database: Path, version: float | None, sql: str, params: tuple[object, ...]
+) -> pl.DataFrame:
+    return run_query(database, sql, params)
