@@ -264,6 +264,32 @@ It listens on `127.0.0.1:8501`; on the VM, open it through
 messages, the Docker service and more screenshots are in
 [`docs/dashboard.md`](docs/dashboard.md).
 
+## Code quality checks
+
+Ruff lints and formats the Python code, and mypy checks types. All settings
+live in `pyproject.toml`: `[tool.ruff]` (line length 100, shared by the linter
+and the formatter), `[tool.ruff.format]`, `[tool.ruff.lint]` (Ruff's default
+rules plus the flake8-bandit `S` security rules) and `[tool.mypy]`.
+
+Run these checks before opening a pull request:
+
+```bash
+uv sync --locked              # install exactly the versions pinned in uv.lock
+uv run ruff check .           # lint
+uv run ruff format --check .  # fails if any file would be reformatted
+uv run mypy                   # type checks
+```
+
+To fix what the checks report:
+
+```bash
+uv run ruff format .          # rewrite files in the project's format
+uv run ruff check --fix .     # apply Ruff's safe lint fixes
+```
+
+Each check exits with a non-zero code on failure, so a script or CI job that
+runs it stops there.
+
 ## Tests and coverage
 
 Install development dependencies with `uv sync --locked`, then run:
