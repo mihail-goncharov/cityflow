@@ -710,6 +710,23 @@ evening rush hour.
 
 ## Documentation
 
+Start here:
+
+- [`docs/architecture.md`](docs/architecture.md): components, where they run,
+  code structure and technology choices, with the platform diagram.
+- [`docs/data-pipeline.md`](docs/data-pipeline.md): the Raw, Bronze, Silver
+  and Gold flow, how data problems are handled, and the Dagster workflow.
+- [`docs/data-model.md`](docs/data-model.md): Gold tables, keys,
+  relationships, dbt lineage and data quality tests.
+- [`docs/deployment.md`](docs/deployment.md): environments, the CI/CD
+  workflow, secrets, persistent data, verification and rollback.
+- [`docs/testing.md`](docs/testing.md): test strategy, what each test covers
+  and how to run it.
+- [`docs/user-guide.md`](docs/user-guide.md): using the dashboard and reading
+  its numbers correctly.
+
+Reference and runbooks:
+
 - [`docs/dataset.md`](docs/dataset.md): what the dataset is, its volume,
   entities, columns, business metrics and known limitations.
 - [`docs/data_quality_findings.md`](docs/data_quality_findings.md): data
