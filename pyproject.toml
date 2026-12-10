@@ -41,6 +41,14 @@ dev = [
     "ruff>=0.17.0",
 ]
 
+[tool.ruff]
+# Matches the existing code style; used by both the formatter and the linter.
+line-length = 100
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
 [tool.ruff.lint]
 # Add flake8-bandit security checks while retaining Ruff's default rules.
 extend-select = ["S"]
