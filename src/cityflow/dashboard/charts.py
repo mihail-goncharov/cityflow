@@ -1,8 +1,8 @@
-"""The eight dashboard charts (docs/kpi_dictionary.md, section 7).
+"""The nine dashboard charts (docs/kpi_dictionary.md, section 7).
 
 Each chart function takes a table from chart_queries and returns a Plotly
 figure. Every chart shows one measure, so they all use one colour and need
-no legend. render_charts puts them on the page, two per row.
+no legend. render_charts puts them on the page.
 """
 
 from pathlib import Path
@@ -32,6 +32,16 @@ def daily_trips_chart(data: pl.DataFrame) -> go.Figure:
         labels={"pickup_date": "Pickup date", "trips": "Trips"},
     )
     return _finish(figure, "Daily trips")
+
+
+def monthly_trips_chart(data: pl.DataFrame) -> go.Figure:
+    # "Jan 2025" as text: a date axis would put ticks between the months.
+    data = data.with_columns(month_name=pl.col("month").dt.strftime("%b %Y"))
+    figure = px.bar(
+        data, x="month_name", y="trips",
+        labels={"month_name": "Pickup month", "trips": "Trips"},
+    )
+    return _finish(figure, "Monthly trips")
 
 
 def daily_charged_chart(data: pl.DataFrame) -> go.Figure:
@@ -100,10 +110,21 @@ def rules_chart(data: pl.DataFrame) -> go.Figure:
 
 
 def render_charts(database: Path, filters: Filters) -> None:
-    """Query the data for the eight charts and draw them, two per row."""
+    """Query the data for the nine charts and draw them.
+
+    The daily trips come first, beside the monthly trips (which have only a
+    few bars, so their chart is half as wide), then the total charged per day
+    across the page; the other charts follow two per row.
+    """
     daily = chart_queries.daily_trips(database, filters)
+    left, right = st.columns([2, 1])
+    left.plotly_chart(daily_trips_chart(daily), width="stretch")
+    right.plotly_chart(
+        monthly_trips_chart(chart_queries.monthly_trips(database, filters)), width="stretch"
+    )
+    st.plotly_chart(daily_charged_chart(daily), width="stretch")
+
     rows = [
-        (daily_trips_chart(daily), daily_charged_chart(daily)),
         (
             hourly_chart(chart_queries.hourly_trips(database, filters)),
             weekday_chart(chart_queries.weekday_trips(database, filters)),

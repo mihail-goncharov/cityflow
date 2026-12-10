@@ -1,4 +1,4 @@
-"""Gold queries behind the eight charts (docs/kpi_dictionary.md, section 7).
+"""Gold queries behind the nine charts (docs/kpi_dictionary.md, section 7).
 
 Each function sums fct_trips over the trips that match the filters and returns
 only the small table a chart draws. The results are cached until the next
@@ -26,6 +26,19 @@ def daily_trips(database: Path, filters: Filters) -> pl.DataFrame:
         from fct_trips {where}
         group by pickup_date
         order by pickup_date
+    """  # noqa: S608
+    return cached_query(database, sql, params)
+
+
+def monthly_trips(database: Path, filters: Filters) -> pl.DataFrame:
+    """Trips per pickup month; month is the first day of the month."""
+    where, params = where_clause(filters)
+    sql = f"""
+        select date_trunc('month', pickup_date)::date as month,
+               count(*) as trips
+        from fct_trips {where}
+        group by month
+        order by month
     """  # noqa: S608
     return cached_query(database, sql, params)
 

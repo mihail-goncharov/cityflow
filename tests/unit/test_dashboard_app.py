@@ -49,7 +49,7 @@ def test_app_with_gold_shows_its_period_kpis_and_charts(monkeypatch, tmp_path):
         "Average card tip",
     ]
     assert app.metric[0].value == "2"
-    assert len(app.get("plotly_chart")) == 8
+    assert len(app.get("plotly_chart")) == 9
     assert not app.warning
 
 

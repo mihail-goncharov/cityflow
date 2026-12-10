@@ -58,6 +58,33 @@ def test_daily_trips_follow_the_filters(gold):
     assert result.rows() == [(MON_6, 1, 1500), (TUE_7, 1, 6000), (MON_13, 1, 2500)]
 
 
+def test_monthly_trips(gold):
+    assert charts.monthly_trips(gold, Filters()).rows() == [(date(2025, 1, 1), 5)]
+
+
+def test_monthly_trips_group_by_the_pickup_month(tmp_path):
+    database = tmp_path / "cityflow.duckdb"
+    build_gold(database, [
+        trip(pickup_date=date(2025, 1, 31)),
+        trip(pickup_date=date(2025, 2, 1)),
+        trip(pickup_date=date(2025, 2, 28)),
+    ])
+
+    assert charts.monthly_trips(database, Filters()).rows() == [
+        (date(2025, 1, 1), 1),
+        (date(2025, 2, 1), 2),
+    ]
+
+
+def test_monthly_trips_follow_the_date_filter(tmp_path):
+    database = tmp_path / "cityflow.duckdb"
+    build_gold(database, [trip(pickup_date=date(2025, 1, 31)), trip(pickup_date=date(2025, 2, 1))])
+
+    result = charts.monthly_trips(database, Filters(start_date=date(2025, 2, 1)))
+
+    assert result.rows() == [(date(2025, 2, 1), 1)]
+
+
 def test_hourly_trips(gold):
     assert charts.hourly_trips(gold, Filters()).rows() == [(8, 3), (9, 1), (23, 1)]
 
@@ -113,6 +140,7 @@ def test_filters_that_match_nothing_give_empty_tables(gold):
     nothing = Filters(payment_types=(4,))
 
     assert charts.daily_trips(gold, nothing).is_empty()
+    assert charts.monthly_trips(gold, nothing).is_empty()
     assert charts.hourly_trips(gold, nothing).is_empty()
     assert charts.weekday_trips(gold, nothing).is_empty()
     assert charts.payment_type_totals(gold, nothing).is_empty()

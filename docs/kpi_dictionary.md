@@ -201,13 +201,14 @@ trips.
 
 ## 7. Chart measures
 
-The eight dashboard charts use only the measures above, grouped differently.
+The nine dashboard charts use only the measures above, grouped differently.
 Each is computed over the trips that match the sidebar filters
 (`src/cityflow/dashboard/chart_queries.py`).
 
 | Chart | Grouped by | Measure | Notes |
 |---|---|---|---|
 | Daily trips | `pickup_date` | trips | A date without trips has no point. |
+| Monthly trips | month of `pickup_date` (`date_trunc('month', ...)`) | trips | The pickup month, as for every Gold date (New York local time), not `source_month`. A date filter that starts or ends inside a month shows only the part of the month it covers. |
 | Total charged over time | `pickup_date` | total charged | The issue's "revenue trend"; not revenue (section 2). |
 | Trips by hour | `pickup_hour`, 0 to 23 | trips | An hour without trips has no bar. |
 | Trips by day of week | ISO weekday, Monday first | average trips per day: trips / days | `days` is the number of dates of that weekday among the filtered trips. January 2025 has five Wednesdays, Thursdays and Fridays and four of every other day, so raw totals would make those days look busier. A date on which the filters match no trip is not counted. |

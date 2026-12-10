@@ -24,6 +24,17 @@ def test_daily_charts_are_lines_over_the_dates():
     assert "not revenue" in charged.layout.title.text
 
 
+def test_monthly_chart_names_the_months():
+    monthly = pl.DataFrame({"month": [date(2025, 1, 1), date(2025, 2, 1)], "trips": [5, 7]})
+
+    figure = charts.monthly_trips_chart(monthly)
+
+    assert figure.data[0].type == "bar"
+    assert list(figure.data[0].x) == ["Jan 2025", "Feb 2025"]
+    assert list(figure.data[0].y) == [5, 7]
+    assert figure.layout.title.text == "Monthly trips"
+
+
 def test_bar_charts_use_the_one_colour():
     hourly = pl.DataFrame({"pickup_hour": [8, 9], "trips": [3, 1]})
 
