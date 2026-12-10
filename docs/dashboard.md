@@ -134,7 +134,8 @@ checks that the file exists before it opens it.
 
 ## 7. KPIs
 
-Six cards in one row, over the trips that match the filters. Their definitions,
+Six cards in two rows of three (so long dollar amounts have room), over the
+trips that match the filters. Their definitions,
 including why the page says "Total charged" and averages the tip over card
 trips only, are in [`kpi_dictionary.md`](kpi_dictionary.md), section 6.
 

@@ -38,14 +38,15 @@ def minutes(seconds: float) -> str:
 
 
 def render_kpis(kpis: Kpis) -> None:
-    """Six cards in one row."""
-    columns = st.columns(6)
-    columns[0].metric("Trips", f"{kpis.trips:,}")
-    columns[1].metric("Total charged", dollars(kpis.total_charged_cents), help=NOT_REVENUE)
-    columns[2].metric("Average distance", f"{kpis.avg_distance_miles:.2f} mi")
-    columns[3].metric("Average duration", minutes(kpis.avg_duration_seconds))
-    columns[4].metric("Average fare", dollars_and_cents(kpis.avg_fare_cents))
-    columns[5].metric(
+    """Six cards in two rows of three, so long dollar amounts have room."""
+    top = st.columns(3)
+    top[0].metric("Trips", f"{kpis.trips:,}")
+    top[1].metric("Total charged", dollars(kpis.total_charged_cents), help=NOT_REVENUE)
+    top[2].metric("Average distance", f"{kpis.avg_distance_miles:.2f} mi")
+    bottom = st.columns(3)
+    bottom[0].metric("Average duration", minutes(kpis.avg_duration_seconds))
+    bottom[1].metric("Average fare", dollars_and_cents(kpis.avg_fare_cents))
+    bottom[2].metric(
         "Average card tip",
         NO_CARD_TRIPS
         if kpis.avg_card_tip_cents is None
