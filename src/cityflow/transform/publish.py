@@ -52,9 +52,7 @@ def publish_layer(
     )
 
 
-def remove_stale_objects(
-    *, storage: S3StorageAdapter, layer: Layer, month: str
-) -> list[str]:
+def remove_stale_objects(*, storage: S3StorageAdapter, layer: Layer, month: str) -> list[str]:
     """Delete objects in a layer's month folder that the pipeline did not write.
 
     The expected objects are the layer's data object and manifest, plus

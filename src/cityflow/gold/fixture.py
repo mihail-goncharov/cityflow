@@ -120,21 +120,57 @@ def fixture_trips() -> pl.DataFrame:
         _trip(jan1.replace(hour=10), jan1.replace(hour=10, minute=10), 132, 236, 2.0, 10.0, 1.0),
         _trip(jan1.replace(hour=10), jan1.replace(hour=10, minute=10), 132, 236, 2.0, 10.0, 1.0),
         # 2: pickup in zone 264 (Unknown); must be kept.
-        _trip(jan1.replace(hour=10, minute=30), jan1.replace(hour=10, minute=50), 264, 236, 4.0, 20.0, 1.0),
+        _trip(
+            jan1.replace(hour=10, minute=30),
+            jan1.replace(hour=10, minute=50),
+            264,
+            236,
+            4.0,
+            20.0,
+            1.0,
+        ),
         # 3: pickup in zone 265 (Outside of NYC) at 23:55, dropoff the next day;
         # belongs to 1 January, hour 23.
         _trip(jan1.replace(hour=23, minute=55), jan2.replace(minute=10), 265, 132, 3.0, 15.0, 1.0),
         # 4: Flex Fare trip with null optional fields.
-        _trip(jan2.replace(hour=8), jan2.replace(hour=8, minute=30), 132, 161, 6.0, 30.0, 3.5, flex_fare=True),
+        _trip(
+            jan2.replace(hour=8),
+            jan2.replace(hour=8, minute=30),
+            132,
+            161,
+            6.0,
+            30.0,
+            3.5,
+            flex_fare=True,
+        ),
         # 5: a second trip in the same date and hour as trip 4.
-        _trip(jan2.replace(hour=8, minute=20), jan2.replace(hour=8, minute=35), 48, 230, 1.0, 5.0, 0.0),
+        _trip(
+            jan2.replace(hour=8, minute=20), jan2.replace(hour=8, minute=35), 48, 230, 1.0, 5.0, 0.0
+        ),
         # 6 and 7: fares of 1000 and 1001 cents in one hour, so the average is
         # exactly 1000.5 and must round half away from zero to 1001.
         _trip(jan2.replace(hour=12), jan2.replace(hour=12, minute=10), 132, 236, 1.5, 10.0, 0.0),
-        _trip(jan2.replace(hour=12, minute=30), jan2.replace(hour=12, minute=40), 132, 236, 1.5, 10.01, 0.0),
+        _trip(
+            jan2.replace(hour=12, minute=30),
+            jan2.replace(hour=12, minute=40),
+            132,
+            236,
+            1.5,
+            10.01,
+            0.0,
+        ),
         # 8: positive fare with a negative adjustment, so total_amount is
         # -8.00. Silver keeps negative totals; Gold must sum them as they are.
-        _trip(jan2.replace(hour=15), jan2.replace(hour=15, minute=15), 48, 230, 2.0, 8.0, 0.0, extra=-20.0),
+        _trip(
+            jan2.replace(hour=15),
+            jan2.replace(hour=15, minute=15),
+            48,
+            230,
+            2.0,
+            8.0,
+            0.0,
+            extra=-20.0,
+        ),
     ]
     return pl.DataFrame(trips, schema=SOURCE_SCHEMA)
 

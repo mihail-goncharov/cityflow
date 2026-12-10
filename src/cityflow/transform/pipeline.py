@@ -115,19 +115,13 @@ def write_layer_files(raw: RawInput, work_dir: Path) -> LayerFiles:
         source_sha256=raw.sha256,
         ingested_at=raw.ingested_at,
     ).sink_parquet(bronze_path)
-    accepted, rejected = split_accepted_rejected(
-        pl.scan_parquet(bronze_path), raw.month
-    )
+    accepted, rejected = split_accepted_rejected(pl.scan_parquet(bronze_path), raw.month)
     to_silver(accepted).sink_parquet(silver_path)
     rejected.sink_parquet(quarantine_path)
-    return LayerFiles(
-        bronze=bronze_path, silver=silver_path, quarantine=quarantine_path
-    )
+    return LayerFiles(bronze=bronze_path, silver=silver_path, quarantine=quarantine_path)
 
 
-def transform_month(
-    storage: S3StorageAdapter, month: str, work_dir: Path
-) -> dict[str, Any]:
+def transform_month(storage: S3StorageAdapter, month: str, work_dir: Path) -> dict[str, Any]:
     """Transform one month of published Raw data and publish the layers.
 
     Downloads and verifies the Raw file, writes Bronze, Silver and Quarantine
@@ -153,9 +147,7 @@ def transform_month(
         silver=silver,
         rejected=quarantine,
     )
-    storage.write_bytes(
-        build_quality_summary_key(raw_input.month), json.dumps(summary).encode()
-    )
+    storage.write_bytes(build_quality_summary_key(raw_input.month), json.dumps(summary).encode())
 
     publish_layer(
         storage=storage,

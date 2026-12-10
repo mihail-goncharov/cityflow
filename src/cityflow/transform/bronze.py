@@ -33,13 +33,9 @@ def to_bronze(
     a column named like a lineage column: adding it would silently replace the
     source values.
     """
-    collisions = [
-        name for name in source.collect_schema().names() if name in LINEAGE_COLUMNS
-    ]
+    collisions = [name for name in source.collect_schema().names() if name in LINEAGE_COLUMNS]
     if collisions:
-        raise ValidationError(
-            f"source columns collide with Bronze lineage columns: {collisions}"
-        )
+        raise ValidationError(f"source columns collide with Bronze lineage columns: {collisions}")
 
     return source.with_row_index("source_row_id").with_columns(
         pl.col("source_row_id").cast(pl.Int64),

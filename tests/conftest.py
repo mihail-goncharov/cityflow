@@ -41,7 +41,7 @@ def valid_trips() -> pl.DataFrame:
             "fare_amount": [17.5],
             "total_amount": [24.8],
         },
-        schema=REQUIRED_COLUMNS
+        schema=REQUIRED_COLUMNS,
     )
 
 

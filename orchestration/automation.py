@@ -93,9 +93,7 @@ def weekly_new_month(
         return SkipReason(f"{month} has not ended yet")
 
     active_runs = context.instance.get_runs(
-        filters=RunsFilter(
-            statuses=ACTIVE_STATUSES, tags={"dagster/partition": partition_key}
-        ),
+        filters=RunsFilter(statuses=ACTIVE_STATUSES, tags={"dagster/partition": partition_key}),
         limit=1,
     )
     if active_runs:

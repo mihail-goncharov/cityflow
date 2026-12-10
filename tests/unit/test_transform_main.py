@@ -153,9 +153,7 @@ def test_main_missing_env_variable_does_not_run_pipeline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(
-        cli, "transform_month", lambda *args, **kwargs: calls.append("run")
-    )
+    monkeypatch.setattr(cli, "transform_month", lambda *args, **kwargs: calls.append("run"))
     monkeypatch.delenv("S3_BUCKET")
 
     cli.main(["--month", MONTH])

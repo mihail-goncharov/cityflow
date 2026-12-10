@@ -32,7 +32,9 @@ def make_client(handler) -> httpx.Client:
 def ok_response(content_length: int | None = None) -> httpx.Response:
     if content_length is None:
         content_length = len(CONTENT)
-    return httpx.Response(200, content=iter([CONTENT]), headers={"Content-Length": str(content_length)})
+    return httpx.Response(
+        200, content=iter([CONTENT]), headers={"Content-Length": str(content_length)}
+    )
 
 
 def ok_handler(request):
@@ -56,7 +58,7 @@ def test_parse_month_accepts_valid_value(value):
 
 def test_build_source_url_january_2025():
     assert build_source_url("2025-01") == (
-            "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2025-01.parquet"
+        "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2025-01.parquet"
     )
 
 
@@ -82,7 +84,9 @@ def test_download_with_retries_404_raises_http_status_error(destination):
 
     def handler(request):
         requests.append(request)
-        return httpx.Response(404, content=iter([CONTENT]), headers={"Content-Length": str(len(CONTENT))})
+        return httpx.Response(
+            404, content=iter([CONTENT]), headers={"Content-Length": str(len(CONTENT))}
+        )
 
     with make_client(handler=handler) as client, pytest.raises(httpx.HTTPStatusError):
         download_with_retries(URL, destination, client, retry_delay=0)
@@ -95,11 +99,12 @@ def test_download_with_retries_exhausted_retries_raises_download_error(destinati
 
     def handler(request):
         requests.append(request)
-        return httpx.Response(503, content=iter([CONTENT]), headers={"Content-Length": str(len(CONTENT))})
+        return httpx.Response(
+            503, content=iter([CONTENT]), headers={"Content-Length": str(len(CONTENT))}
+        )
 
     with make_client(handler=handler) as client, pytest.raises(DownloadError):
-        download_with_retries(URL, destination, client,
-                              max_attempts=3, retry_delay=0)
+        download_with_retries(URL, destination, client, max_attempts=3, retry_delay=0)
 
     assert len(requests) == 3
     assert not destination.exists()
@@ -150,7 +155,6 @@ def test_download_file_interrupted_removes_partial_file(destination, part_file):
 
     with make_client(handler=handler) as client, pytest.raises(KeyboardInterrupt):
         download_file(URL, destination, client)
-
 
     assert not destination.exists()
     assert not part_file.exists()

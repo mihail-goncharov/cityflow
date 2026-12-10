@@ -37,9 +37,7 @@ def flags(**overrides: bool) -> dict[str, bool]:
     return row
 
 
-def summarize(
-    *, input_rows: int, silver: pl.LazyFrame, rejected: pl.LazyFrame
-) -> dict[str, Any]:
+def summarize(*, input_rows: int, silver: pl.LazyFrame, rejected: pl.LazyFrame) -> dict[str, Any]:
     return build_quality_summary(
         month=MONTH,
         source_sha256=SHA,
@@ -201,9 +199,7 @@ def test_summary_of_a_real_split_adds_up_to_bronze() -> None:
         ingested_at="2026-11-01T10:00:00+00:00",
     )
     accepted, rejected = split_accepted_rejected(bronze, MONTH)
-    silver = accepted.with_columns(
-        *[pl.lit(False).alias(name) for name in FLAG_COLUMNS]
-    )
+    silver = accepted.with_columns(*[pl.lit(False).alias(name) for name in FLAG_COLUMNS])
 
     summary = summarize(input_rows=source.height, silver=silver, rejected=rejected)
 

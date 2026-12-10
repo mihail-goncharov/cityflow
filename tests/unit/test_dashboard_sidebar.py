@@ -40,9 +40,7 @@ def app(monkeypatch, tmp_path) -> AppTest:
 
 
 def test_zone_labels_name_the_zone_and_its_borough():
-    zones = pl.DataFrame(
-        {"location_id": [132], "borough": ["Queens"], "zone": ["JFK Airport"]}
-    )
+    zones = pl.DataFrame({"location_id": [132], "borough": ["Queens"], "zone": ["JFK Airport"]})
 
     assert zone_labels(zones) == {132: "JFK Airport (Queens)"}
 

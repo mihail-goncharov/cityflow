@@ -38,9 +38,7 @@ def ingest_calls(monkeypatch) -> list[dict]:
     calls: list[dict] = []
 
     def fake_ingest_month(month, client, storage, workdir):
-        calls.append(
-            {"month": month, "bucket": storage.bucket, "workdir": Path(workdir)}
-        )
+        calls.append({"month": month, "bucket": storage.bucket, "workdir": Path(workdir)})
         assert Path(workdir).is_dir()
         return "published"
 
@@ -49,9 +47,7 @@ def ingest_calls(monkeypatch) -> list[dict]:
 
 
 def test_raw_trips_ingests_the_month_of_its_partition(storage, ingest_calls):
-    result = materialize(
-        [raw_trips], partition_key="2025-02-01", resources={"storage": storage}
-    )
+    result = materialize([raw_trips], partition_key="2025-02-01", resources={"storage": storage})
 
     assert result.success
     assert len(ingest_calls) == 1
@@ -66,9 +62,7 @@ def test_raw_trips_removes_its_work_folder(storage, ingest_calls):
 
 
 def test_raw_trips_records_the_outcome(storage, ingest_calls):
-    result = materialize(
-        [raw_trips], partition_key="2025-01-01", resources={"storage": storage}
-    )
+    result = materialize([raw_trips], partition_key="2025-01-01", resources={"storage": storage})
 
     materialization = result.asset_materializations_for_node("raw_trips")[0]
     assert materialization.metadata["month"].value == "2025-01"
@@ -92,9 +86,7 @@ def failure_metadata(result) -> dict:
         (StorageError("upload failed"), "publish"),
     ],
 )
-def test_raw_trips_failure_names_the_stage_as_the_cli_does(
-    storage, monkeypatch, error, stage
-):
+def test_raw_trips_failure_names_the_stage_as_the_cli_does(storage, monkeypatch, error, stage):
     def failing_ingest_month(month, client, storage, workdir):
         raise error
 
@@ -171,9 +163,7 @@ def materialize_layers(storage, partition_key="2025-01-01", **kwargs):
     )
 
 
-def test_medallion_layers_transforms_the_month_of_its_partition_once(
-    storage, transform_calls
-):
+def test_medallion_layers_transforms_the_month_of_its_partition_once(storage, transform_calls):
     result = materialize_layers(storage, partition_key="2025-03-01")
 
     assert result.success
@@ -192,9 +182,7 @@ def test_medallion_layers_removes_its_work_folder(storage, transform_calls):
     ("asset_key", "row_count"),
     [(BRONZE_KEY, 10), (SILVER_KEY, 7), (QUARANTINE_KEY, 3)],
 )
-def test_each_layer_reports_its_own_row_count(
-    storage, transform_calls, asset_key, row_count
-):
+def test_each_layer_reports_its_own_row_count(storage, transform_calls, asset_key, row_count):
     result = materialize_layers(storage)
 
     materializations = {

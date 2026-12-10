@@ -46,9 +46,7 @@ def test_bar_charts_use_the_one_colour():
 
 
 def test_weekday_chart_shows_the_average_per_day():
-    weekdays = pl.DataFrame(
-        {"weekday": ["Monday", "Tuesday"], "avg_trips_per_day": [2.0, 1.0]}
-    )
+    weekdays = pl.DataFrame({"weekday": ["Monday", "Tuesday"], "avg_trips_per_day": [2.0, 1.0]})
 
     figure = charts.weekday_chart(weekdays)
 
@@ -58,8 +56,11 @@ def test_weekday_chart_shows_the_average_per_day():
 
 def test_zones_chart_names_zone_and_borough_busiest_on_top():
     zones = pl.DataFrame(
-        {"zone": ["Midtown Center", "JFK Airport"], "borough": ["Manhattan", "Queens"],
-         "trips": [3, 1]}
+        {
+            "zone": ["Midtown Center", "JFK Airport"],
+            "borough": ["Manhattan", "Queens"],
+            "trips": [3, 1],
+        }
     )
 
     figure = charts.zones_chart(zones, "Top 10 pickup zones")
@@ -71,8 +72,11 @@ def test_zones_chart_names_zone_and_borough_busiest_on_top():
 
 def test_payment_chart_shows_dollars_per_payment_type():
     payments = pl.DataFrame(
-        {"payment_type_name": ["Credit card", "Cash"], "trips": [3, 1],
-         "total_charged_cents": [10000, 2100]}
+        {
+            "payment_type_name": ["Credit card", "Cash"],
+            "trips": [3, 1],
+            "total_charged_cents": [10000, 2100],
+        }
     )
 
     figure = charts.payment_chart(payments)

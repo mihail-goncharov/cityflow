@@ -78,9 +78,7 @@ def publish_raw(
     return source.read_bytes()
 
 
-def run(
-    adapter: S3StorageAdapter, tmp_path: Path, name: str = "work"
-) -> dict[str, Any]:
+def run(adapter: S3StorageAdapter, tmp_path: Path, name: str = "work") -> dict[str, Any]:
     work_dir = tmp_path / name
     work_dir.mkdir(exist_ok=True)
     return transform_month(adapter, MONTH, work_dir)
@@ -176,9 +174,7 @@ def test_quality_summary_is_stored_next_to_silver(
 
     assert stored is not None
     assert json.loads(stored) == summary
-    assert build_quality_summary_key(MONTH).startswith(
-        build_layer_folder("silver", MONTH)
-    )
+    assert build_quality_summary_key(MONTH).startswith(build_layer_folder("silver", MONTH))
 
 
 def test_each_month_folder_holds_only_the_expected_objects(
@@ -193,10 +189,7 @@ def test_each_month_folder_holds_only_the_expected_objects(
         }
         if layer == "silver":
             expected.add(build_quality_summary_key(MONTH))
-        assert (
-            set(adapter.list_objects(f"{build_layer_folder(layer, MONTH)}/"))
-            == expected
-        )
+        assert set(adapter.list_objects(f"{build_layer_folder(layer, MONTH)}/")) == expected
 
 
 def test_raw_object_and_manifest_are_not_changed(
@@ -286,9 +279,7 @@ def test_unpublished_raw_manifest_fails_and_writes_nothing(
     manifest_key = build_manifest_key(RAW_KEY)
     raw_manifest = adapter.read_bytes(manifest_key)
     assert raw_manifest is not None
-    adapter.write_bytes(
-        manifest_key, raw_manifest.replace(b'"published"', b'"pending"')
-    )
+    adapter.write_bytes(manifest_key, raw_manifest.replace(b'"published"', b'"pending"'))
     keys_before = sorted(adapter.list_objects(""))
 
     with pytest.raises(TransformInputError, match="not published yet"):

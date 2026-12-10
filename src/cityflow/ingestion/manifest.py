@@ -62,11 +62,11 @@ def build_manifest(
 ) -> Manifest:
     """Build a pending manifest for a local raw file.
 
-       Size and ingestion timestamp (UTC) are computed here; source and
-       contract version come from module constants. The status is always
-       ``pending``: it becomes ``published`` only after the object is
-       uploaded and verified.
-       """
+    Size and ingestion timestamp (UTC) are computed here; source and
+    contract version come from module constants. The status is always
+    ``pending``: it becomes ``published`` only after the object is
+    uploaded and verified.
+    """
     return Manifest(
         source_month=month,
         source=SOURCE,

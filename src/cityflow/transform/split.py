@@ -24,9 +24,7 @@ def add_reject_reasons(bronze: pl.LazyFrame, month: str) -> pl.LazyFrame:
     return bronze.with_columns(reasons.alias(REJECT_REASONS_COLUMN))
 
 
-def split_accepted_rejected(
-    bronze: pl.LazyFrame, month: str
-) -> tuple[pl.LazyFrame, pl.LazyFrame]:
+def split_accepted_rejected(bronze: pl.LazyFrame, month: str) -> tuple[pl.LazyFrame, pl.LazyFrame]:
     """Split Bronze rows into (accepted, rejected) by the reject rules.
 
     A row is rejected when it breaks at least one rule. Every row lands in

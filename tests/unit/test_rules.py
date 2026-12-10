@@ -252,25 +252,49 @@ def test_non_finite_rules_flag_nan_and_infinite_but_not_null(rule, column) -> No
 def test_total_amount_rules_flag_null_and_non_finite_separately() -> None:
     # VALUES: -1, 0, 0.01, 1000, 1000.01, null, NaN, inf, -inf
     assert evaluate(missing_total_amount(), "total_amount", VALUES) == [
-        False, False, False, False, False, True, False, False, False,
+        False,
+        False,
+        False,
+        False,
+        False,
+        True,
+        False,
+        False,
+        False,
     ]
     assert evaluate(non_finite_total_amount(), "total_amount", VALUES) == [
-        False, False, False, False, False, False, True, True, True,
+        False,
+        False,
+        False,
+        False,
+        False,
+        False,
+        True,
+        True,
+        True,
     ]
 
 
 @pytest.mark.parametrize("column", OTHER_MONEY_COLUMNS)
 def test_non_finite_money_amount_flags_each_other_money_column(column: str) -> None:
-    frame = pl.DataFrame(
-        {name: [1.0] * len(VALUES) for name in OTHER_MONEY_COLUMNS}
-    ).with_columns(pl.Series(column, VALUES, dtype=pl.Float64))
+    frame = pl.DataFrame({name: [1.0] * len(VALUES) for name in OTHER_MONEY_COLUMNS}).with_columns(
+        pl.Series(column, VALUES, dtype=pl.Float64)
+    )
 
     result = frame.select(non_finite_money_amount().alias("hit")).to_series()
 
     assert result.null_count() == 0
     # Null is allowed in these columns; only NaN and infinities are rejected.
     assert result.to_list() == [
-        False, False, False, False, False, False, True, True, True,
+        False,
+        False,
+        False,
+        False,
+        False,
+        False,
+        True,
+        True,
+        True,
     ]
 
 
@@ -352,9 +376,7 @@ def test_reject_rules_rejects_invalid_month() -> None:
 
 
 def test_rules_work_on_a_lazy_frame() -> None:
-    lazy = pl.LazyFrame(
-        {"fare_amount": [-5.0, 20.0], "trip_distance": [0.0, 3.0]}
-    ).with_columns(
+    lazy = pl.LazyFrame({"fare_amount": [-5.0, 20.0], "trip_distance": [0.0, 3.0]}).with_columns(
         fare_not_positive().alias("bad_fare"),
         distance_not_positive().alias("bad_distance"),
     )

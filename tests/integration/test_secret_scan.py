@@ -24,8 +24,13 @@ def run(command, *args, cwd):
 
 def git(repo, *args):
     result = run(
-        GIT, "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
-        *args, cwd=repo,
+        GIT,
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "commit.gpgsign=false",
+        *args,
+        cwd=repo,
     )
     assert result.returncode == 0, result.stderr
     return result.stdout.strip()
@@ -52,12 +57,15 @@ def repo(tmp_path):
     return tmp_path
 
 
-@pytest.mark.parametrize("key,value,rule", [
-    ("RUSTFS_ACCESS_KEY", "rustfsadmin", "cityflow-rustfs-credentials"),
-    ("RUSTFS_SECRET_KEY", "weak123", "cityflow-rustfs-credentials"),
-    ("DB_PASSWORD", "admin123", "cityflow-password"),
-    ("password", "several words with spaces", "cityflow-password"),
-])
+@pytest.mark.parametrize(
+    "key,value,rule",
+    [
+        ("RUSTFS_ACCESS_KEY", "rustfsadmin", "cityflow-rustfs-credentials"),
+        ("RUSTFS_SECRET_KEY", "weak123", "cityflow-rustfs-credentials"),
+        ("DB_PASSWORD", "admin123", "cityflow-password"),
+        ("password", "several words with spaces", "cityflow-password"),
+    ],
+)
 @pytest.mark.parametrize("style", ["env", "yaml", "json"])
 def test_literal_credentials_fail_and_are_redacted(repo, key, value, rule, style):
     if style == "env":
@@ -78,9 +86,13 @@ def test_literal_credentials_fail_and_are_redacted(repo, key, value, rule, style
     assert value not in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("kind,rule", [
-    ("ssh", "private-key"), ("token", "github-pat"),
-])
+@pytest.mark.parametrize(
+    "kind,rule",
+    [
+        ("ssh", "private-key"),
+        ("token", "github-pat"),
+    ],
+)
 def test_default_rules_are_still_enabled(repo, kind, rule):
     if kind == "ssh":
         label = "OPENSSH PRIVATE KEY"
@@ -116,9 +128,7 @@ def test_templates_and_existing_commented_examples_are_clean(repo):
 def test_committed_then_deleted_secret_is_detected(repo, base_kind):
     base = git(repo, "rev-parse", "HEAD")
     key = "RUSTFS_SECRET_KEY"
-    (repo / "accidental.env").write_text(
-        f"{key}=fixture-weak123\n", encoding="utf-8"
-    )
+    (repo / "accidental.env").write_text(f"{key}=fixture-weak123\n", encoding="utf-8")
     leaked_commit = commit(repo)
     (repo / "accidental.env").unlink()
     head = commit(repo)
@@ -137,9 +147,7 @@ def test_history_includes_other_branches(repo):
     base = git(repo, "rev-parse", "HEAD")
     git(repo, "switch", "-qc", "old-branch")
     key = "RUSTFS_ACCESS_KEY"
-    (repo / "settings.env").write_text(
-        f"{key}=fixture-local\n", encoding="utf-8"
-    )
+    (repo / "settings.env").write_text(f"{key}=fixture-local\n", encoding="utf-8")
     commit(repo)
     git(repo, "switch", "-q", "main")
 
@@ -154,9 +162,7 @@ def test_merge_resolution_is_scanned(repo):
     git(repo, "switch", "-q", "main")
     git(repo, "merge", "--no-ff", "--no-commit", "feature")
     key = "DB_PASSWORD"
-    (repo / "settings.env").write_text(
-        f"{key}=fixture-merge123\n", encoding="utf-8"
-    )
+    (repo / "settings.env").write_text(f"{key}=fixture-merge123\n", encoding="utf-8")
     head = commit(repo)
 
     assert scan(repo, "changes", "HEAD^1", head).returncode == 1

@@ -48,9 +48,7 @@ DEFAULT_DUCKDB_PATH = DBT_PROJECT_DIR / "cityflow.duckdb"
 
 
 @asset(partitions_def=monthly_partitions)
-def raw_trips(
-    context: AssetExecutionContext, storage: S3StorageResource
-) -> MaterializeResult:
+def raw_trips(context: AssetExecutionContext, storage: S3StorageResource) -> MaterializeResult:
     """One month of TLC Yellow Taxi data, published to the Raw layer.
 
     Calls ingest_month exactly as the ingestion CLI does: the file is downloaded
@@ -197,9 +195,7 @@ def gold_marts(
         # none, and on a new DuckDB file the others do not exist yet.
         built_marts = [event.output_name for event in held_marts]
         row_counts = (
-            count_rows(Path(os.environ["CITYFLOW_DUCKDB_PATH"]), built_marts)
-            if built_marts
-            else {}
+            count_rows(Path(os.environ["CITYFLOW_DUCKDB_PATH"]), built_marts) if built_marts else {}
         )
         for event in held_marts:
             yield event.with_metadata(

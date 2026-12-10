@@ -76,8 +76,12 @@ def check_checksum(path: Path, month: str, baseline_path: Path = BASELINE_FILE) 
 
     path_sha256 = sha256_of(path)
     if source_manifest["source_month"] == month and source_manifest["sha256"] != path_sha256:
-        logger.warning("Checksum for %s differs from baseline: expected %s, got %s",
-                       month, source_manifest["sha256"], path_sha256)
+        logger.warning(
+            "Checksum for %s differs from baseline: expected %s, got %s",
+            month,
+            source_manifest["sha256"],
+            path_sha256,
+        )
 
     return path_sha256
 

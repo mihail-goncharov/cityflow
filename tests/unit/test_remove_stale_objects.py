@@ -67,9 +67,7 @@ def test_empty_folder_is_fine(adapter: S3StorageAdapter) -> None:
     assert remove(adapter) == []
 
 
-def test_silver_keeps_its_quality_summary(
-    adapter: S3StorageAdapter, tmp_path: Path
-) -> None:
+def test_silver_keeps_its_quality_summary(adapter: S3StorageAdapter, tmp_path: Path) -> None:
     publish(adapter, tmp_path)
     adapter.write_bytes(build_quality_summary_key(MONTH), b"{}")
 
@@ -120,9 +118,7 @@ def test_a_folder_with_a_longer_name_is_not_matched_by_prefix(
     assert adapter.read_bytes(lookalike) == b"keep me"
 
 
-def test_several_stale_files_are_all_removed(
-    adapter: S3StorageAdapter, tmp_path: Path
-) -> None:
+def test_several_stale_files_are_all_removed(adapter: S3StorageAdapter, tmp_path: Path) -> None:
     publish(adapter, tmp_path)
     folder = build_layer_folder("silver", MONTH)
     stale = [f"{folder}/a.parquet", f"{folder}/sub/b.parquet", f"{folder}/c.tmp"]

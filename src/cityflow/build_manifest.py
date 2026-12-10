@@ -27,14 +27,16 @@ def build_manifest(path: Path, year_month: str) -> dict:
         "url": url,
         "manifest_created_at": datetime.now(UTC).isoformat(),
         "size_bytes": path.stat().st_size,
-        "sha256": sha256_of(path)
+        "sha256": sha256_of(path),
     }
+
 
 def main() -> None:
     manifest_data = build_manifest(RAW_FILE, "2025-01")
     MANIFEST_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(MANIFEST_FILE, mode="w", encoding="utf-8") as file:
         json.dump(manifest_data, file, indent=2)
+
 
 if __name__ == "__main__":
     main()

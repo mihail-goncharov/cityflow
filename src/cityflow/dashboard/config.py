@@ -20,4 +20,3 @@ def load_settings() -> Settings:
     """Read the environment on each call, so tests can change it."""
     path = os.environ.get("CITYFLOW_DUCKDB_PATH") or DEFAULT_DUCKDB_PATH
     return Settings(duckdb_path=Path(path))
-

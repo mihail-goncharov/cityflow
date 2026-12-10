@@ -52,9 +52,7 @@ def distance_not_positive() -> pl.Expr:
 
 def distance_too_high() -> pl.Expr:
     """True when trip_distance is above MAX_DISTANCE_MILES; the limit itself is accepted."""
-    return _finite_and(
-        "trip_distance", pl.col("trip_distance") > MAX_DISTANCE_MILES
-    )
+    return _finite_and("trip_distance", pl.col("trip_distance") > MAX_DISTANCE_MILES)
 
 
 def dropoff_before_pickup() -> pl.Expr:

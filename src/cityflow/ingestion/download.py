@@ -94,6 +94,4 @@ def download_with_retries(
         if attempt < max_attempts:
             time.sleep(retry_delay)
 
-    raise DownloadError(
-        f"Failed to download {url} after {max_attempts} attempts"
-    ) from last_error
+    raise DownloadError(f"Failed to download {url} after {max_attempts} attempts") from last_error

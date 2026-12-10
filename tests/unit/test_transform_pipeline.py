@@ -69,9 +69,7 @@ def test_read_raw_input_returns_the_verified_copy_and_lineage(
     assert raw.ingested_at  # copied from the Raw manifest
 
 
-def test_read_raw_input_rejects_an_invalid_month(
-    adapter: S3StorageAdapter, tmp_path: Path
-) -> None:
+def test_read_raw_input_rejects_an_invalid_month(adapter: S3StorageAdapter, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Invalid month"):
         read_raw_input(adapter, "2025-13", tmp_path)
 

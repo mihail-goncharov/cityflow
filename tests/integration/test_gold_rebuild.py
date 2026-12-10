@@ -45,12 +45,18 @@ def dbt_build(work_dir: Path, fixture_dir: Path, database: Path) -> None:
     }
     # dbt has no `python -m` entry point, so call its CLI function directly.
     command = [
-        sys.executable, "-c", "from dbt.cli.main import cli; cli()",
+        sys.executable,
+        "-c",
+        "from dbt.cli.main import cli; cli()",
         "build",
-        "--project-dir", str(DBT_DIR),
-        "--profiles-dir", str(DBT_DIR),
-        "--target-path", str(work_dir / "target"),
-        "--log-path", str(work_dir / "logs"),
+        "--project-dir",
+        str(DBT_DIR),
+        "--profiles-dir",
+        str(DBT_DIR),
+        "--target-path",
+        str(work_dir / "target"),
+        "--log-path",
+        str(work_dir / "logs"),
     ]
     # The command is fixed; the paths are temporary test folders.
     result = subprocess.run(  # noqa: S603
@@ -129,6 +135,4 @@ def test_a_build_replaces_the_marts_instead_of_adding_to_them(tmp_path) -> None:
     dbt_build(tmp_path, empty_dir, database)
 
     # No row of the first build is left over.
-    assert {mart: len(t) for mart, t in read_marts(database).items()} == dict.fromkeys(
-        MART_KEYS, 0
-    )
+    assert {mart: len(t) for mart, t in read_marts(database).items()} == dict.fromkeys(MART_KEYS, 0)

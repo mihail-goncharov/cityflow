@@ -144,9 +144,7 @@ def _kpis(database: Path, version: float | None, filters: Filters) -> Kpis | Non
         avg_duration_seconds=round(row["avg_duration_seconds"], 1),
         avg_fare_cents=average_cents(row["total_fare_cents"], row["trips"]),
         avg_card_tip_cents=(
-            average_cents(row["card_tip_cents"], row["card_trips"])
-            if row["card_trips"]
-            else None
+            average_cents(row["card_tip_cents"], row["card_trips"]) if row["card_trips"] else None
         ),
     )
 

@@ -197,9 +197,7 @@ def test_failure_while_writing_the_published_manifest_stays_pending(
     assert adapter.read_bytes(build_layer_key("silver", MONTH)) == b"rows"
 
 
-def test_layers_do_not_overwrite_each_other(
-    adapter: S3StorageAdapter, tmp_path: Path
-) -> None:
+def test_layers_do_not_overwrite_each_other(adapter: S3StorageAdapter, tmp_path: Path) -> None:
     publish(adapter, tmp_path, b"bronze rows", layer="bronze")
     publish(adapter, tmp_path, b"silver rows", layer="silver")
 

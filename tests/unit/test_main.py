@@ -87,7 +87,7 @@ def test_main_missing_env_variable_fails_at_config_stage(
     assert exit_code == 1
     assert "failed at stage config" in caplog.text
     assert variable in caplog.text
-                                             
+
 
 def test_main_missing_env_variable_does_not_run_pipeline(
     monkeypatch: pytest.MonkeyPatch,

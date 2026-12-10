@@ -22,14 +22,13 @@ def test_build_layer_folder_matches_raw_folder_except_for_prefix() -> None:
     raw_key = build_object_key(MONTH, "yellow_tripdata_2025-01.parquet")
     raw_folder = raw_key.rsplit("/", 1)[0]
 
-    assert build_layer_folder("bronze", MONTH) == raw_folder.replace(
-        "raw/", "bronze/", 1
-    )
+    assert build_layer_folder("bronze", MONTH) == raw_folder.replace("raw/", "bronze/", 1)
 
 
 def test_build_layer_key_filename_is_the_same_for_every_month() -> None:
-    assert build_layer_key("silver", "2025-01").rsplit("/", 1)[1] == (
-        build_layer_key("silver", "2025-02").rsplit("/", 1)[1]
+    assert (
+        build_layer_key("silver", "2025-01").rsplit("/", 1)[1]
+        == (build_layer_key("silver", "2025-02").rsplit("/", 1)[1])
     )
 
 

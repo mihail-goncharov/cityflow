@@ -76,15 +76,11 @@ def test_trip_breaking_several_rules_appears_once_with_all_reasons_sorted() -> N
     _, rejected = split([trip(fare_amount=2000.0, trip_distance=300.0)])
 
     assert rejected.height == 1
-    assert rejected["reject_reasons"].to_list() == [
-        ["distance_too_high", "fare_too_high"]
-    ]
+    assert rejected["reject_reasons"].to_list() == [["distance_too_high", "fare_too_high"]]
 
 
 def test_null_and_nan_values_get_their_own_single_reason() -> None:
-    _, rejected = split(
-        [trip(fare_amount=None), trip(trip_distance=NAN), trip(PULocationID=None)]
-    )
+    _, rejected = split([trip(fare_amount=None), trip(trip_distance=NAN), trip(PULocationID=None)])
 
     assert rejected["reject_reasons"].to_list() == [
         ["missing_fare"],

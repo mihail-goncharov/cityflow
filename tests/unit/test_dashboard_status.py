@@ -83,7 +83,9 @@ def test_rules_are_summed_over_months_and_unused_rules_left_out(gold):
 
 
 def test_rules_chart_puts_the_rule_that_rejected_most_on_top():
-    rules = pl.DataFrame({"rule": ["fare_not_positive", "unknown_vendor"], "rejected_rows": [20, 3]})
+    rules = pl.DataFrame(
+        {"rule": ["fare_not_positive", "unknown_vendor"], "rejected_rows": [20, 3]}
+    )
 
     figure = charts.rules_chart(rules)
 

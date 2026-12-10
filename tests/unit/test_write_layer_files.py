@@ -164,9 +164,7 @@ def test_quarantine_keeps_bronze_columns_and_all_reasons(tmp_path: Path) -> None
 
     quarantine = pl.read_parquet(files.quarantine)
 
-    assert quarantine["reject_reasons"].to_list() == [
-        ["distance_too_high", "fare_not_positive"]
-    ]
+    assert quarantine["reject_reasons"].to_list() == [["distance_too_high", "fare_not_positive"]]
     assert quarantine["fare_amount"].to_list() == [-1.0]
     assert "fare_amount_cents" not in quarantine.columns
 

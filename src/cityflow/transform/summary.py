@@ -56,8 +56,7 @@ def build_quality_summary(
     rejected_rows = rejected.select(pl.len()).collect().item()
     if accepted_rows + rejected_rows != input_rows:
         raise CountMismatchError(
-            f"accepted ({accepted_rows}) + rejected ({rejected_rows}) "
-            f"!= input ({input_rows})"
+            f"accepted ({accepted_rows}) + rejected ({rejected_rows}) != input ({input_rows})"
         )
 
     flag_sums = silver.select(pl.col(FLAG_COLUMNS).sum()).collect().row(0, named=True)

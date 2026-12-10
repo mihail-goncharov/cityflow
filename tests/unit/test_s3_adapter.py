@@ -9,7 +9,9 @@ KEY = "raw/example.txt"
 CONTENT = b"Content"
 
 
-def upload_text_file(adapter: S3StorageAdapter, tmp_path: Path, key: str, text: str = "CityFlow") -> None:
+def upload_text_file(
+    adapter: S3StorageAdapter, tmp_path: Path, key: str, text: str = "CityFlow"
+) -> None:
     local_file = tmp_path / Path(key).name
     local_file.write_text(text)
     adapter.upload_object(local_path=local_file, key=key)

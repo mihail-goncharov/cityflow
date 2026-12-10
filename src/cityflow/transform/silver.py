@@ -49,9 +49,7 @@ def to_silver(accepted: pl.LazyFrame) -> pl.LazyFrame:
         pickup.dt.date().alias("pickup_date"),
         pickup.dt.hour().cast(pl.Int8).alias("pickup_hour"),
         (dropoff - pickup).dt.total_seconds().alias("trip_duration_seconds"),
-        pl.any_horizontal(pl.col(FLEX_FIELDS).is_null()).alias(
-            "has_missing_flex_fields"
-        ),
+        pl.any_horizontal(pl.col(FLEX_FIELDS).is_null()).alias("has_missing_flex_fields"),
         pl.col("PULocationID").is_in(UNKNOWN_ZONE_IDS).alias("is_unknown_pickup_zone"),
         pl.col("DOLocationID").is_in(UNKNOWN_ZONE_IDS).alias("is_unknown_dropoff_zone"),
         *[dollars_to_cents(src).alias(dst) for src, dst in MONEY_COLUMNS.items()],

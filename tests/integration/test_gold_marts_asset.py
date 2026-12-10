@@ -94,9 +94,7 @@ def test_each_mart_records_its_row_count_and_source_months(gold_env, monkeypatch
         for event in result.get_asset_materialization_events()
     }
     for mart in MARTS:
-        assert metadata[mart]["dagster/row_count"].value == count_rows(
-            gold_env["database"], mart
-        )
+        assert metadata[mart]["dagster/row_count"].value == count_rows(gold_env["database"], mart)
         assert metadata[mart]["source_months"].value == FIXTURE_MONTH
 
 
@@ -131,9 +129,7 @@ def test_a_failed_dbt_build_fails_at_stage_dbt(gold_env, monkeypatch):
     assert failure.value.metadata["stage"].value == "dbt"
 
 
-def test_gold_marts_uses_the_default_database_when_none_is_set(
-    gold_env, tmp_path, monkeypatch
-):
+def test_gold_marts_uses_the_default_database_when_none_is_set(gold_env, tmp_path, monkeypatch):
     """Without CITYFLOW_DUCKDB_PATH, the marts go to the default file.
 
     The default must be absolute: dbt runs from inside dbt/, so the relative
@@ -153,4 +149,7 @@ def test_gold_marts_uses_the_default_database_when_none_is_set(
 
 def test_default_database_is_the_absolute_path_a_manual_build_uses():
     assert assets.DEFAULT_DUCKDB_PATH.is_absolute()
-    assert assets.DEFAULT_DUCKDB_PATH == Path(__file__).resolve().parents[2] / "dbt" / "cityflow.duckdb"
+    assert (
+        assets.DEFAULT_DUCKDB_PATH
+        == Path(__file__).resolve().parents[2] / "dbt" / "cityflow.duckdb"
+    )

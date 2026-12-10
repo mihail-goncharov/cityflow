@@ -11,18 +11,42 @@ from tests.dashboard_gold import build_gold, trip
 # Four trips whose KPIs are worked out by hand below.
 TRIPS = [
     # Two card trips: tips 200 + 301 = 501 cents over 2 trips = 250.5 -> 251.
-    trip(payment_type=1, fare_amount_cents=1000, tip_amount_cents=200,
-         total_amount_cents=1500, trip_distance_miles=1.0, trip_duration_seconds=600),
-    trip(payment_type=1, fare_amount_cents=2001, tip_amount_cents=301,
-         total_amount_cents=2600, trip_distance_miles=2.5, trip_duration_seconds=900,
-         dropoff_location_id=161),
+    trip(
+        payment_type=1,
+        fare_amount_cents=1000,
+        tip_amount_cents=200,
+        total_amount_cents=1500,
+        trip_distance_miles=1.0,
+        trip_duration_seconds=600,
+    ),
+    trip(
+        payment_type=1,
+        fare_amount_cents=2001,
+        tip_amount_cents=301,
+        total_amount_cents=2600,
+        trip_distance_miles=2.5,
+        trip_duration_seconds=900,
+        dropoff_location_id=161,
+    ),
     # Cash: no recorded tip.
-    trip(payment_type=2, fare_amount_cents=1500, tip_amount_cents=0,
-         total_amount_cents=1600, trip_distance_miles=3.0, trip_duration_seconds=1200),
+    trip(
+        payment_type=2,
+        fare_amount_cents=1500,
+        tip_amount_cents=0,
+        total_amount_cents=1600,
+        trip_distance_miles=3.0,
+        trip_duration_seconds=1200,
+    ),
     # Flex Fare: has a tip, but is not a card trip.
-    trip(payment_type=0, fare_amount_cents=1000, tip_amount_cents=100,
-         total_amount_cents=1400, trip_distance_miles=0.5, trip_duration_seconds=300,
-         pickup_date=date(2025, 2, 1)),
+    trip(
+        payment_type=0,
+        fare_amount_cents=1000,
+        tip_amount_cents=100,
+        total_amount_cents=1400,
+        trip_distance_miles=0.5,
+        trip_duration_seconds=300,
+        pickup_date=date(2025, 2, 1),
+    ),
 ]
 
 

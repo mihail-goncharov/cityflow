@@ -32,7 +32,8 @@ def quality_rules() -> dict[str, pl.Expr]:
     return {
         "zero_or_negative_fare": pl.col("fare_amount") <= 0,
         "zero_distance": pl.col("trip_distance") <= 0,
-        "unknown_location": pl.col("PULocationID").is_in([264, 265]) | pl.col("DOLocationID").is_in([264, 265]),
+        "unknown_location": pl.col("PULocationID").is_in([264, 265])
+        | pl.col("DOLocationID").is_in([264, 265]),
         "dropoff_before_pickup": pickup > dropoff,
         "outside_january": (pickup < datetime(2025, 1, 1)) | (pickup >= datetime(2025, 2, 1)),
         "zero_duration_with_distance": (pickup == dropoff) & (pl.col("trip_distance") > 0),
@@ -42,8 +43,17 @@ def quality_rules() -> dict[str, pl.Expr]:
         "extreme_fare": pl.col("fare_amount") > MAX_FARE,
     }
 
-REJECT_RULES = ["zero_or_negative_fare", "zero_distance", "dropoff_before_pickup", "outside_january",
-    "zero_duration_with_distance", "extreme_distance", "long_duration", "extreme_fare",]
+
+REJECT_RULES = [
+    "zero_or_negative_fare",
+    "zero_distance",
+    "dropoff_before_pickup",
+    "outside_january",
+    "zero_duration_with_distance",
+    "extreme_distance",
+    "long_duration",
+    "extreme_fare",
+]
 
 
 def profile(df: pl.DataFrame) -> None:
@@ -58,7 +68,9 @@ def profile(df: pl.DataFrame) -> None:
     print("Max pickup: ", df["tpep_pickup_datetime"].max())
 
     nulls = df.null_count().unpivot(variable_name="column", value_name="null_count")
-    nulls_and_pct = nulls.with_columns((pl.col("null_count") / df.height * 100).round(2).alias("null_pct"))
+    nulls_and_pct = nulls.with_columns(
+        (pl.col("null_count") / df.height * 100).round(2).alias("null_pct")
+    )
     print("Numbers of null elements: ", nulls_and_pct)
     print("Number of unique Pickup Locations:", df["PULocationID"].n_unique())
     print(f"Average trip_distance: {_format_numeric(df['trip_distance'].mean(), '.2f')} miles")
@@ -67,7 +79,10 @@ def profile(df: pl.DataFrame) -> None:
     print(f"Max fare_amount: {_format_numeric(df['fare_amount'].max(), ',')}")
     print("Number of rows with trip_distance <= 0: ", (df["trip_distance"] <= 0).sum())
     print("Number of rows with fare_amount <= 0: ", (df["fare_amount"] <= 0).sum())
-    print("Number of rows with pickup time after dropoff time: ", (df["tpep_pickup_datetime"] > df["tpep_dropoff_datetime"]).sum())
+    print(
+        "Number of rows with pickup time after dropoff time: ",
+        (df["tpep_pickup_datetime"] > df["tpep_dropoff_datetime"]).sum(),
+    )
 
 
 def quality_checks(df: pl.DataFrame) -> None:
@@ -76,22 +91,42 @@ def quality_checks(df: pl.DataFrame) -> None:
     print("Quality Checks\n")
     # 1. Negative fare
     print("Zero or negative fare: ", df.filter(rules["zero_or_negative_fare"]).height)
-    show_examples(df=df, condition=rules["zero_or_negative_fare"],
-                  columns=["total_amount", "fare_amount", "payment_type", "VendorID"])
-
+    show_examples(
+        df=df,
+        condition=rules["zero_or_negative_fare"],
+        columns=["total_amount", "fare_amount", "payment_type", "VendorID"],
+    )
 
     # 2. Zero trip distance
     print("Number of Zero trip distance: ", df.filter(rules["zero_distance"]).height)
-    show_examples(df=df, condition=rules["zero_distance"], columns=["trip_distance", "fare_amount",
-                                                        "tpep_pickup_datetime", "tpep_dropoff_datetime", "RatecodeID"])
+    show_examples(
+        df=df,
+        condition=rules["zero_distance"],
+        columns=[
+            "trip_distance",
+            "fare_amount",
+            "tpep_pickup_datetime",
+            "tpep_dropoff_datetime",
+            "RatecodeID",
+        ],
+    )
 
     # 3. Unknown location
     print("Unknown/Outside Locations: ", df.filter(rules["unknown_location"]).height)
-    show_examples(df=df, condition=rules["unknown_location"], columns=["PULocationID", "DOLocationID", "fare_amount",
-                                                                      "VendorID"])
+    show_examples(
+        df=df,
+        condition=rules["unknown_location"],
+        columns=["PULocationID", "DOLocationID", "fare_amount", "VendorID"],
+    )
 
     # 4. Impossible datetime
-    columns = ["tpep_pickup_datetime", "tpep_dropoff_datetime", "trip_distance", "fare_amount", "VendorID"]
+    columns = [
+        "tpep_pickup_datetime",
+        "tpep_dropoff_datetime",
+        "trip_distance",
+        "fare_amount",
+        "VendorID",
+    ]
     print("Dropoff before pickup: ", df.filter(rules["dropoff_before_pickup"]).height)
     show_examples(df=df, condition=rules["dropoff_before_pickup"], columns=columns)
 
@@ -100,7 +135,6 @@ def quality_checks(df: pl.DataFrame) -> None:
 
     print("Zero duration with distance: ", df.filter(rules["zero_duration_with_distance"]).height)
     show_examples(df=df, condition=rules["zero_duration_with_distance"], columns=columns)
-
 
     # 5. Extreme Trip Distance
     print("Extreme distance: ", df.filter(rules["extreme_distance"]).height)
@@ -114,13 +148,28 @@ def quality_checks(df: pl.DataFrame) -> None:
     print("Empty passenger: ", df.filter(empty_columns).height)
     print("Payment type", df.filter(empty_columns)["payment_type"].value_counts())
     print("VendorID: ", df.filter(empty_columns)["VendorID"].value_counts())
-    show_examples(df=df, condition=rules["missing_passenger"], columns=["passenger_count", "RatecodeID",
-                            "store_and_fwd_flag", "congestion_surcharge", "Airport_fee", "VendorID", "payment_type"])
-
+    show_examples(
+        df=df,
+        condition=rules["missing_passenger"],
+        columns=[
+            "passenger_count",
+            "RatecodeID",
+            "store_and_fwd_flag",
+            "congestion_surcharge",
+            "Airport_fee",
+            "VendorID",
+            "payment_type",
+        ],
+    )
 
     # 7. Extreme fare
     print("Extreme fare (> 1000): ", df.filter(rules["extreme_fare"]).height)
-    print(df.filter(rules["extreme_fare"]).select(columns + ["payment_type"]).sort("fare_amount", descending=True))
+    print(
+        df.filter(rules["extreme_fare"])
+        .select(columns + ["payment_type"])
+        .sort("fare_amount", descending=True)
+    )
+
 
 def valid_trips(df: pl.DataFrame) -> pl.DataFrame:
     rules = quality_rules()
@@ -149,31 +198,40 @@ def business_questions(df: pl.DataFrame) -> None:
     avg_duration = (df["tpep_dropoff_datetime"] - df["tpep_pickup_datetime"]).mean()
     print("Average duration:", avg_duration)
 
-
-
     # 6. Top 10 pickup locations
     taxi_zone = pl.read_csv(TAXI_ZONE)
-    top_10_pickup_locations = ((df["PULocationID"].value_counts().
-                               join(taxi_zone, left_on="PULocationID", right_on="LocationID")).
-                               sort(by="count", descending=True)).head(10)
+    top_10_pickup_locations = (
+        (
+            df["PULocationID"]
+            .value_counts()
+            .join(taxi_zone, left_on="PULocationID", right_on="LocationID")
+        ).sort(by="count", descending=True)
+    ).head(10)
     print("Top 10 pickup locations: ", top_10_pickup_locations)
 
     # 7. Top 10 dropoff locations
-    top_10_dropoff_locations = (df["DOLocationID"].value_counts().
-                                join(taxi_zone, left_on="DOLocationID", right_on="LocationID").
-                                sort(by="count", descending=True)).head(10)
+    top_10_dropoff_locations = (
+        df["DOLocationID"]
+        .value_counts()
+        .join(taxi_zone, left_on="DOLocationID", right_on="LocationID")
+        .sort(by="count", descending=True)
+    ).head(10)
     print("Top 10 dropoff locations: ", top_10_dropoff_locations)
 
     # 8. Number of trips per day
-    trips_per_day = (df.group_by(pl.col("tpep_pickup_datetime").alias("date").dt.date())
-                     .len(name="trips")
-                     .sort("date"))
+    trips_per_day = (
+        df.group_by(pl.col("tpep_pickup_datetime").alias("date").dt.date())
+        .len(name="trips")
+        .sort("date")
+    )
     print("Number of trips per day: ", trips_per_day)
 
     # 9. Number of trips per hour
-    trips_per_hour = (df.group_by(pl.col("tpep_pickup_datetime").alias("hour").dt.hour())
-                      .len(name="trips")
-                      .sort("hour"))
+    trips_per_hour = (
+        df.group_by(pl.col("tpep_pickup_datetime").alias("hour").dt.hour())
+        .len(name="trips")
+        .sort("hour")
+    )
     print("Number of trips per hour: ", trips_per_hour)
 
     # 10. Busiest hour
@@ -181,7 +239,9 @@ def business_questions(df: pl.DataFrame) -> None:
         print("Busiest hour: N/A")
         return
     busiest_hour, trips_busy_hour = trips_per_hour.sort(by="trips", descending=True).head(1).row()
-    print(f"Busiest hour: {busiest_hour:02d}:00 - {busiest_hour + 1:02d}:00 ({trips_busy_hour:,} trips)")
+    print(
+        f"Busiest hour: {busiest_hour:02d}:00 - {busiest_hour + 1:02d}:00 ({trips_busy_hour:,} trips)"
+    )
 
 
 def main() -> None:

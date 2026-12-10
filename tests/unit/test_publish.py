@@ -23,9 +23,7 @@ KEY = "raw/test/data.parquet"
 MANIFEST_KEY = build_manifest_key(KEY)
 
 
-def _publish(
-    adapter: S3StorageAdapter, local_path: Path, work_dir: Path
-) -> PublishOutcome:
+def _publish(adapter: S3StorageAdapter, local_path: Path, work_dir: Path) -> PublishOutcome:
     return publish_raw_file(
         storage=adapter,
         object_key=KEY,
@@ -59,9 +57,7 @@ def test_verify_remote_object_matches(adapter, tmp_path, tmp_file):
     assert list(tmp_path.glob("*.verify")) == []
 
 
-def test_verify_remote_object_mismatched_hash_raises_publication_error(
-    adapter, tmp_path, tmp_file
-):
+def test_verify_remote_object_mismatched_hash_raises_publication_error(adapter, tmp_path, tmp_file):
     tmp_file.write_bytes(CONTENT)
     wrong_hash = "0" * 64
 
@@ -103,9 +99,7 @@ def test_publish_raw_file_twice_return_skipped(adapter, tmp_path, tmp_file):
     assert manifest1 == manifest2
 
 
-def test_publish_raw_file_different_sha256_raises_publication_error(
-    adapter, tmp_path, tmp_file
-):
+def test_publish_raw_file_different_sha256_raises_publication_error(adapter, tmp_path, tmp_file):
     tmp_file.write_bytes(CONTENT)
     valid_sha256 = sha256_of(tmp_file)
 
@@ -209,9 +203,7 @@ def test_publish_raw_file_second_run_starting_with_no_manifest_stops(
     assert sorted(adapter.list_objects()) == [KEY, MANIFEST_KEY]
 
 
-def test_publish_raw_file_pending_with_valid_object_recovers(
-    adapter, tmp_path, tmp_file
-):
+def test_publish_raw_file_pending_with_valid_object_recovers(adapter, tmp_path, tmp_file):
     tmp_file.write_bytes(CONTENT)
     _write_pending_manifest(adapter, tmp_file)
     adapter.upload_object(tmp_file, KEY)
@@ -225,9 +217,7 @@ def test_publish_raw_file_pending_with_valid_object_recovers(
     assert manifest.publication_status == "published"
 
 
-def test_publish_raw_file_pending_without_object_publishes_again(
-    adapter, tmp_path, tmp_file
-):
+def test_publish_raw_file_pending_without_object_publishes_again(adapter, tmp_path, tmp_file):
     tmp_file.write_bytes(CONTENT)
     sha256 = sha256_of(tmp_file)
     _write_pending_manifest(adapter, tmp_file)

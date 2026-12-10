@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 S3_ERRORS = (ClientError, BotoCoreError, Boto3Error)
 CONDITIONAL_WRITE_CONFLICTS = ("PreconditionFailed", "ConditionalRequestConflict")
 
+
 def create_s3_client() -> "S3Client":
     return boto3.client(
         "s3",
@@ -51,7 +52,9 @@ class S3StorageAdapter:
                 objects = page.get("Contents", [])
                 keys.extend([data_object["Key"] for data_object in objects])
         except S3_ERRORS as e:
-            raise StorageError(f"Failed to list objects from bucket '{self.bucket}' with prefix '{prefix}'") from e
+            raise StorageError(
+                f"Failed to list objects from bucket '{self.bucket}' with prefix '{prefix}'"
+            ) from e
         return keys
 
     def delete_object(self, key: str) -> None:

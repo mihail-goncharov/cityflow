@@ -11,22 +11,57 @@ MON_6, TUE_7, MON_13 = date(2025, 1, 6), date(2025, 1, 7), date(2025, 1, 13)
 
 # Five trips over 6 to 13 January 2025: two Mondays and one Tuesday.
 TRIPS = [
-    trip(pickup_date=MON_6, pickup_hour=8, pickup_location_id=161, dropoff_location_id=132,
-         payment_type=1, trip_distance_miles=0.5, fare_amount_cents=1000,
-         total_amount_cents=1500),
-    trip(pickup_date=MON_6, pickup_hour=8, pickup_location_id=161, dropoff_location_id=161,
-         payment_type=2, trip_distance_miles=1.5, fare_amount_cents=2000,
-         total_amount_cents=2100),
-    trip(pickup_date=TUE_7, pickup_hour=23, pickup_location_id=132, dropoff_location_id=161,
-         payment_type=1, trip_distance_miles=12.0, fare_amount_cents=5001,
-         total_amount_cents=6000),
+    trip(
+        pickup_date=MON_6,
+        pickup_hour=8,
+        pickup_location_id=161,
+        dropoff_location_id=132,
+        payment_type=1,
+        trip_distance_miles=0.5,
+        fare_amount_cents=1000,
+        total_amount_cents=1500,
+    ),
+    trip(
+        pickup_date=MON_6,
+        pickup_hour=8,
+        pickup_location_id=161,
+        dropoff_location_id=161,
+        payment_type=2,
+        trip_distance_miles=1.5,
+        fare_amount_cents=2000,
+        total_amount_cents=2100,
+    ),
+    trip(
+        pickup_date=TUE_7,
+        pickup_hour=23,
+        pickup_location_id=132,
+        dropoff_location_id=161,
+        payment_type=1,
+        trip_distance_miles=12.0,
+        fare_amount_cents=5001,
+        total_amount_cents=6000,
+    ),
     # Picked up in zone 264 (Unknown), which no ranking shows.
-    trip(pickup_date=MON_13, pickup_hour=8, pickup_location_id=264, dropoff_location_id=56,
-         payment_type=0, trip_distance_miles=25.0, fare_amount_cents=7000,
-         total_amount_cents=8000),
-    trip(pickup_date=MON_13, pickup_hour=9, pickup_location_id=161, dropoff_location_id=132,
-         payment_type=1, trip_distance_miles=1.0, fare_amount_cents=2001,
-         total_amount_cents=2500),
+    trip(
+        pickup_date=MON_13,
+        pickup_hour=8,
+        pickup_location_id=264,
+        dropoff_location_id=56,
+        payment_type=0,
+        trip_distance_miles=25.0,
+        fare_amount_cents=7000,
+        total_amount_cents=8000,
+    ),
+    trip(
+        pickup_date=MON_13,
+        pickup_hour=9,
+        pickup_location_id=161,
+        dropoff_location_id=132,
+        payment_type=1,
+        trip_distance_miles=1.0,
+        fare_amount_cents=2001,
+        total_amount_cents=2500,
+    ),
 ]
 
 
@@ -64,11 +99,14 @@ def test_monthly_trips(gold):
 
 def test_monthly_trips_group_by_the_pickup_month(tmp_path):
     database = tmp_path / "cityflow.duckdb"
-    build_gold(database, [
-        trip(pickup_date=date(2025, 1, 31)),
-        trip(pickup_date=date(2025, 2, 1)),
-        trip(pickup_date=date(2025, 2, 28)),
-    ])
+    build_gold(
+        database,
+        [
+            trip(pickup_date=date(2025, 1, 31)),
+            trip(pickup_date=date(2025, 2, 1)),
+            trip(pickup_date=date(2025, 2, 28)),
+        ],
+    )
 
     assert charts.monthly_trips(database, Filters()).rows() == [
         (date(2025, 1, 1), 1),

@@ -111,7 +111,9 @@ def build_pipeline_status(
             " (source_month varchar, rule varchar, rejected_rows bigint)"
         )
         for rule_count in rule_counts:
-            connection.execute("insert into pipeline_rule_counts values (?, ?, ?)", list(rule_count))
+            connection.execute(
+                "insert into pipeline_rule_counts values (?, ?, ?)", list(rule_count)
+            )
         connection.execute(
             """
             create table gold_build as

@@ -39,9 +39,7 @@ def published_silver_months(storage: S3StorageAdapter) -> list[str]:
     ``source_month``, not parsed from the object key.
     """
     manifest_keys = [
-        key
-        for key in storage.list_objects(SILVER_PREFIX)
-        if key.endswith(MANIFEST_FILENAME)
+        key for key in storage.list_objects(SILVER_PREFIX) if key.endswith(MANIFEST_FILENAME)
     ]
     months = []
     for key in manifest_keys:

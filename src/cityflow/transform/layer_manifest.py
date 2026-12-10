@@ -50,9 +50,7 @@ def read_layer_manifest(storage: S3StorageAdapter, key: str) -> LayerManifest | 
     return layer_manifest_from_json(data)
 
 
-def write_layer_manifest(
-    storage: S3StorageAdapter, key: str, manifest: LayerManifest
-) -> None:
+def write_layer_manifest(storage: S3StorageAdapter, key: str, manifest: LayerManifest) -> None:
     storage.write_bytes(key, layer_manifest_to_json(manifest))
 
 

@@ -28,7 +28,9 @@ def _finish(figure: go.Figure, title: str) -> go.Figure:
 
 def daily_trips_chart(data: pl.DataFrame) -> go.Figure:
     figure = px.line(
-        data, x="pickup_date", y="trips",
+        data,
+        x="pickup_date",
+        y="trips",
         labels={"pickup_date": "Pickup date", "trips": "Trips"},
     )
     return _finish(figure, "Daily trips")
@@ -38,7 +40,9 @@ def monthly_trips_chart(data: pl.DataFrame) -> go.Figure:
     # "Jan 2025" as text: a date axis would put ticks between the months.
     data = data.with_columns(month_name=pl.col("month").dt.strftime("%b %Y"))
     figure = px.bar(
-        data, x="month_name", y="trips",
+        data,
+        x="month_name",
+        y="trips",
         labels={"month_name": "Pickup month", "trips": "Trips"},
     )
     return _finish(figure, "Monthly trips")
@@ -47,7 +51,9 @@ def monthly_trips_chart(data: pl.DataFrame) -> go.Figure:
 def daily_charged_chart(data: pl.DataFrame) -> go.Figure:
     data = data.with_columns(dollars=pl.col("total_charged_cents") / 100)
     figure = px.line(
-        data, x="pickup_date", y="dollars",
+        data,
+        x="pickup_date",
+        y="dollars",
         labels={"pickup_date": "Pickup date", "dollars": "Total charged ($)"},
     )
     return _finish(figure, "Total charged per day (not revenue)")
@@ -55,7 +61,9 @@ def daily_charged_chart(data: pl.DataFrame) -> go.Figure:
 
 def hourly_chart(data: pl.DataFrame) -> go.Figure:
     figure = px.bar(
-        data, x="pickup_hour", y="trips",
+        data,
+        x="pickup_hour",
+        y="trips",
         labels={"pickup_hour": "Pickup hour", "trips": "Trips"},
     )
     figure.update_xaxes(dtick=2)
@@ -64,7 +72,9 @@ def hourly_chart(data: pl.DataFrame) -> go.Figure:
 
 def weekday_chart(data: pl.DataFrame) -> go.Figure:
     figure = px.bar(
-        data, x="weekday", y="avg_trips_per_day",
+        data,
+        x="weekday",
+        y="avg_trips_per_day",
         labels={"weekday": "Day of week", "avg_trips_per_day": "Average trips per day"},
     )
     return _finish(figure, "Average trips per day by day of week")
@@ -73,7 +83,10 @@ def weekday_chart(data: pl.DataFrame) -> go.Figure:
 def payment_chart(data: pl.DataFrame) -> go.Figure:
     data = data.with_columns(dollars=pl.col("total_charged_cents") / 100)
     figure = px.bar(
-        data, x="dollars", y="payment_type_name", orientation="h",
+        data,
+        x="dollars",
+        y="payment_type_name",
+        orientation="h",
         labels={"dollars": "Total charged ($)", "payment_type_name": "Payment type"},
     )
     figure.update_yaxes(autorange="reversed")  # the largest total on top
@@ -83,7 +96,10 @@ def payment_chart(data: pl.DataFrame) -> go.Figure:
 def zones_chart(data: pl.DataFrame, title: str) -> go.Figure:
     data = data.with_columns(zone_name=pl.col("zone") + " (" + pl.col("borough") + ")")
     figure = px.bar(
-        data, x="trips", y="zone_name", orientation="h",
+        data,
+        x="trips",
+        y="zone_name",
+        orientation="h",
         labels={"trips": "Trips", "zone_name": "Zone"},
     )
     figure.update_yaxes(autorange="reversed")  # the busiest zone on top
@@ -93,7 +109,9 @@ def zones_chart(data: pl.DataFrame, title: str) -> go.Figure:
 def distance_chart(data: pl.DataFrame) -> go.Figure:
     data = data.with_columns(dollars=pl.col("avg_fare_cents") / 100)
     figure = px.bar(
-        data, x="distance_band", y="dollars",
+        data,
+        x="distance_band",
+        y="dollars",
         labels={"distance_band": "Trip distance", "dollars": "Average fare ($)"},
     )
     return _finish(figure, "Average fare by trip distance")
@@ -102,7 +120,10 @@ def distance_chart(data: pl.DataFrame) -> go.Figure:
 def rules_chart(data: pl.DataFrame) -> go.Figure:
     """For the pipeline status page: rows each quality rule rejected."""
     figure = px.bar(
-        data, x="rejected_rows", y="rule", orientation="h",
+        data,
+        x="rejected_rows",
+        y="rule",
+        orientation="h",
         labels={"rejected_rows": "Rejected rows", "rule": "Quality rule"},
     )
     figure.update_yaxes(autorange="reversed")  # the rule that rejected most on top
@@ -131,7 +152,9 @@ def render_charts(database: Path, filters: Filters) -> None:
         ),
         (
             zones_chart(chart_queries.top_pickup_zones(database, filters), "Top 10 pickup zones"),
-            zones_chart(chart_queries.top_dropoff_zones(database, filters), "Top 10 drop-off zones"),
+            zones_chart(
+                chart_queries.top_dropoff_zones(database, filters), "Top 10 drop-off zones"
+            ),
         ),
         (
             payment_chart(chart_queries.payment_type_totals(database, filters)),

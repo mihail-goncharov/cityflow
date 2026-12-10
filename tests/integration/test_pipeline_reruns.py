@@ -43,16 +43,12 @@ def test_the_month_reaches_every_stage(pipeline):
     assert raw_manifest is not None
     assert raw_manifest.source_month == "2025-02"
     for layer in LAYERS:
-        manifest = read_layer_manifest(
-            pipeline.adapter, build_layer_manifest_key(layer, "2025-02")
-        )
+        manifest = read_layer_manifest(pipeline.adapter, build_layer_manifest_key(layer, "2025-02"))
         assert manifest is not None
         assert manifest.source_month == "2025-02"
 
     # Gold was built from February only.
-    assert pipeline.query("select distinct source_month from mart_daily_trips") == [
-        ("2025-02",)
-    ]
+    assert pipeline.query("select distinct source_month from mart_daily_trips") == [("2025-02",)]
 
 
 def run_months(pipeline, *months):
@@ -112,9 +108,7 @@ def test_running_a_month_again_changes_nothing(pipeline):
     assert pipeline.duplicate_mart_keys() == dict.fromkeys(MART_KEYS, 0)
 
 
-def test_a_failed_gold_build_keeps_the_marts_and_a_retry_completes_them(
-    pipeline, monkeypatch
-):
+def test_a_failed_gold_build_keeps_the_marts_and_a_retry_completes_them(pipeline, monkeypatch):
     run_months(pipeline, "2025-01")
     marts_before = pipeline.marts()
     pipeline.serve("2025-02", TRIPS_BY_MONTH["2025-02"])

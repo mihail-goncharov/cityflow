@@ -12,9 +12,7 @@ from cityflow.storage.s3_adapter import S3StorageAdapter
 BUCKET = "test-bucket"
 MONTH = "2025-01"
 CONTENT = b"CONTENT"
-EXPECTED_KEY = (
-    "raw/nyc_tlc/yellow_taxi/year=2025/month=01/yellow_tripdata_2025-01.parquet"
-)
+EXPECTED_KEY = "raw/nyc_tlc/yellow_taxi/year=2025/month=01/yellow_tripdata_2025-01.parquet"
 EXPECTED_MANIFEST_KEY = "raw/nyc_tlc/yellow_taxi/year=2025/month=01/manifest.json"
 
 
@@ -39,9 +37,7 @@ def invalid_file_handler(request):
     )
 
 
-def test_ingest_month_invalid_raises_validation_error(
-    adapter: S3StorageAdapter, tmp_path
-) -> None:
+def test_ingest_month_invalid_raises_validation_error(adapter: S3StorageAdapter, tmp_path) -> None:
     with (
         make_client(handler=invalid_file_handler) as client,
         pytest.raises(ValidationError),
@@ -72,9 +68,7 @@ def test_ingest_month_valid_file_publishes_object_and_manifest(
     assert manifest.size_bytes == len(parquet_bytes)
     assert manifest.source_month == MONTH
     assert manifest.publication_status == "published"
-    assert sorted(adapter.list_objects()) == sorted(
-        [EXPECTED_KEY, EXPECTED_MANIFEST_KEY]
-    )
+    assert sorted(adapter.list_objects()) == sorted([EXPECTED_KEY, EXPECTED_MANIFEST_KEY])
     assert downloaded_file_path.read_bytes() == parquet_bytes
 
 
@@ -88,6 +82,4 @@ def test_ingest_month_second_run_is_skipped(adapter, tmp_path, tmp_file, valid_t
 
     assert first_outcome == "published"
     assert second_outcome == "skipped"
-    assert sorted(adapter.list_objects()) == sorted(
-        [EXPECTED_KEY, EXPECTED_MANIFEST_KEY]
-    )
+    assert sorted(adapter.list_objects()) == sorted([EXPECTED_KEY, EXPECTED_MANIFEST_KEY])

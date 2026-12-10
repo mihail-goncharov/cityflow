@@ -22,10 +22,20 @@ START = datetime(2025, 1, 15, 12, 0)
 def make_trips(**overrides) -> pl.DataFrame:
     """One clean trip. Keyword arguments replace single values."""
     trip = {
-        "VendorID": 2, "tpep_pickup_datetime": START, "tpep_dropoff_datetime": START + timedelta(minutes=15),
-        "passenger_count": 1, "trip_distance": 3.0, "RatecodeID": 1, "store_and_fwd_flag": "N",
-        "PULocationID": 161, "DOLocationID": 236, "payment_type": 1, "fare_amount": 15.0,
-        "total_amount": 20.0, "congestion_surcharge": 2.5, "Airport_fee": 0.0,
+        "VendorID": 2,
+        "tpep_pickup_datetime": START,
+        "tpep_dropoff_datetime": START + timedelta(minutes=15),
+        "passenger_count": 1,
+        "trip_distance": 3.0,
+        "RatecodeID": 1,
+        "store_and_fwd_flag": "N",
+        "PULocationID": 161,
+        "DOLocationID": 236,
+        "payment_type": 1,
+        "fare_amount": 15.0,
+        "total_amount": 20.0,
+        "congestion_surcharge": 2.5,
+        "Airport_fee": 0.0,
     }
     schema = pl.DataFrame([trip]).schema
     trip.update(**overrides)
@@ -35,7 +45,9 @@ def make_trips(**overrides) -> pl.DataFrame:
 @pytest.fixture
 def taxi_zones(tmp_path, monkeypatch):
     zone_file = tmp_path / "zones.csv"
-    zone_file.write_text("LocationID,Zone\n161,Midtown Center\n236,Upper East Side North\n", encoding="utf-8")
+    zone_file.write_text(
+        "LocationID,Zone\n161,Midtown Center\n236,Upper East Side North\n", encoding="utf-8"
+    )
     monkeypatch.setattr("cityflow.profile_data.TAXI_ZONE", zone_file)
     return zone_file
 
@@ -110,71 +122,92 @@ def test_business_questions_formats_metrics(taxi_zones, capsys, missing_metrics)
     assert "Busiest hour: 12:00 - 13:00 (1 trips)" in output
 
 
-@pytest.mark.parametrize(("rule", "overrides", "expected"), [
-    ("zero_or_negative_fare", {"fare_amount": -1.0}, True),
-    ("zero_or_negative_fare", {"fare_amount": 0.0}, True),
-    ("zero_or_negative_fare", {"fare_amount": 0.01}, False),
-    ("zero_distance", {"trip_distance": -1.0}, True),
-    ("zero_distance", {"trip_distance": 0.0}, True),
-    ("zero_distance", {"trip_distance": 0.01}, False),
-    ("unknown_location", {"PULocationID": 264}, True),
-    ("unknown_location", {"PULocationID": 265}, True),
-    ("unknown_location", {"DOLocationID": 264}, True),
-    ("unknown_location", {"DOLocationID": 265}, True),
-    ("unknown_location", {}, False),
-    ("dropoff_before_pickup", {"tpep_dropoff_datetime": START - timedelta(seconds=1)}, True),
-    ("dropoff_before_pickup", {"tpep_dropoff_datetime": START}, False),
-    ("outside_january", {"tpep_pickup_datetime": datetime(2024, 12, 31, 23, 59, 59)}, True),
-    ("outside_january", {"tpep_pickup_datetime": datetime(2025, 1, 1)}, False),
-    ("outside_january", {"tpep_pickup_datetime": datetime(2025, 1, 31, 23, 59, 59)}, False),
-    ("outside_january", {"tpep_pickup_datetime": datetime(2025, 2, 1)}, True),
-    ("zero_duration_with_distance", {"tpep_dropoff_datetime": START}, True),
-    ("zero_duration_with_distance", {"tpep_dropoff_datetime": START, "trip_distance": 0.0}, False),
-    ("zero_duration_with_distance", {}, False),
-    ("extreme_distance", {"trip_distance": 200.0}, False),
-    ("extreme_distance", {"trip_distance": 200.01}, True),
-    ("long_duration", {"tpep_dropoff_datetime": START + timedelta(hours=5)}, False),
-    ("long_duration", {"tpep_dropoff_datetime": START + timedelta(hours=5, seconds=1)}, True),
-    ("missing_passenger", {"passenger_count": None}, True),
-    ("missing_passenger", {"passenger_count": 0}, False),
-    ("missing_passenger", {}, False),
-    ("extreme_fare", {"fare_amount": 1000.0}, False),
-    ("extreme_fare", {"fare_amount": 1000.01}, True),
-])
+@pytest.mark.parametrize(
+    ("rule", "overrides", "expected"),
+    [
+        ("zero_or_negative_fare", {"fare_amount": -1.0}, True),
+        ("zero_or_negative_fare", {"fare_amount": 0.0}, True),
+        ("zero_or_negative_fare", {"fare_amount": 0.01}, False),
+        ("zero_distance", {"trip_distance": -1.0}, True),
+        ("zero_distance", {"trip_distance": 0.0}, True),
+        ("zero_distance", {"trip_distance": 0.01}, False),
+        ("unknown_location", {"PULocationID": 264}, True),
+        ("unknown_location", {"PULocationID": 265}, True),
+        ("unknown_location", {"DOLocationID": 264}, True),
+        ("unknown_location", {"DOLocationID": 265}, True),
+        ("unknown_location", {}, False),
+        ("dropoff_before_pickup", {"tpep_dropoff_datetime": START - timedelta(seconds=1)}, True),
+        ("dropoff_before_pickup", {"tpep_dropoff_datetime": START}, False),
+        ("outside_january", {"tpep_pickup_datetime": datetime(2024, 12, 31, 23, 59, 59)}, True),
+        ("outside_january", {"tpep_pickup_datetime": datetime(2025, 1, 1)}, False),
+        ("outside_january", {"tpep_pickup_datetime": datetime(2025, 1, 31, 23, 59, 59)}, False),
+        ("outside_january", {"tpep_pickup_datetime": datetime(2025, 2, 1)}, True),
+        ("zero_duration_with_distance", {"tpep_dropoff_datetime": START}, True),
+        (
+            "zero_duration_with_distance",
+            {"tpep_dropoff_datetime": START, "trip_distance": 0.0},
+            False,
+        ),
+        ("zero_duration_with_distance", {}, False),
+        ("extreme_distance", {"trip_distance": 200.0}, False),
+        ("extreme_distance", {"trip_distance": 200.01}, True),
+        ("long_duration", {"tpep_dropoff_datetime": START + timedelta(hours=5)}, False),
+        ("long_duration", {"tpep_dropoff_datetime": START + timedelta(hours=5, seconds=1)}, True),
+        ("missing_passenger", {"passenger_count": None}, True),
+        ("missing_passenger", {"passenger_count": 0}, False),
+        ("missing_passenger", {}, False),
+        ("extreme_fare", {"fare_amount": 1000.0}, False),
+        ("extreme_fare", {"fare_amount": 1000.01}, True),
+    ],
+)
 def test_quality_rule_boundaries(rule, overrides, expected):
     assert make_trips(**overrides).select(quality_rules()[rule]).item() is expected
 
 
-@pytest.mark.parametrize("overrides", [
-    {"fare_amount": -1.0},
-    {"trip_distance": -1.0},
-    {"tpep_dropoff_datetime": START - timedelta(seconds=1)},
-    {"tpep_pickup_datetime": datetime(2024, 12, 31, 23, 59),
-     "tpep_dropoff_datetime": datetime(2025, 1, 1)},
-    {"tpep_pickup_datetime": datetime(2025, 2, 1),
-     "tpep_dropoff_datetime": datetime(2025, 2, 1, 0, 15)},
-    {"tpep_dropoff_datetime": START},
-    {"trip_distance": 200.01},
-    {"tpep_dropoff_datetime": START + timedelta(hours=5, seconds=1)},
-    {"fare_amount": 1000.01},
-    {"fare_amount": None},
-    {"trip_distance": None},
-    {"tpep_pickup_datetime": None},
-    {"tpep_dropoff_datetime": None},
-])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"fare_amount": -1.0},
+        {"trip_distance": -1.0},
+        {"tpep_dropoff_datetime": START - timedelta(seconds=1)},
+        {
+            "tpep_pickup_datetime": datetime(2024, 12, 31, 23, 59),
+            "tpep_dropoff_datetime": datetime(2025, 1, 1),
+        },
+        {
+            "tpep_pickup_datetime": datetime(2025, 2, 1),
+            "tpep_dropoff_datetime": datetime(2025, 2, 1, 0, 15),
+        },
+        {"tpep_dropoff_datetime": START},
+        {"trip_distance": 200.01},
+        {"tpep_dropoff_datetime": START + timedelta(hours=5, seconds=1)},
+        {"fare_amount": 1000.01},
+        {"fare_amount": None},
+        {"trip_distance": None},
+        {"tpep_pickup_datetime": None},
+        {"tpep_dropoff_datetime": None},
+    ],
+)
 def test_invalid_or_incomplete_trips_are_rejected(overrides):
     assert not is_valid(**overrides)
 
 
-@pytest.mark.parametrize("overrides", [
-    {"passenger_count": None},
-    {"PULocationID": 264},
-    {"DOLocationID": 265},
-    {"tpep_pickup_datetime": datetime(2025, 1, 1),
-     "tpep_dropoff_datetime": datetime(2025, 1, 1, 0, 15)},
-    {"tpep_pickup_datetime": datetime(2025, 1, 31, 23, 59, 59),
-     "tpep_dropoff_datetime": datetime(2025, 2, 1, 0, 15)},
-])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"passenger_count": None},
+        {"PULocationID": 264},
+        {"DOLocationID": 265},
+        {
+            "tpep_pickup_datetime": datetime(2025, 1, 1),
+            "tpep_dropoff_datetime": datetime(2025, 1, 1, 0, 15),
+        },
+        {
+            "tpep_pickup_datetime": datetime(2025, 1, 31, 23, 59, 59),
+            "tpep_dropoff_datetime": datetime(2025, 2, 1, 0, 15),
+        },
+    ],
+)
 def test_acceptable_trips_are_retained(overrides):
     assert is_valid(**overrides)
 
@@ -197,13 +230,16 @@ def test_empty_input_keeps_schema():
     assert_frame_equal(valid_trips(trips), trips)
 
 
-@pytest.mark.parametrize(("value", "spec", "expected"), [
-    (None, ".2f", "N/A"),
-    (1234, ",", "1,234"),
-    (2.125, ".2f", "2.12"),
-    (Decimal("12.34"), ".2f", "12.34"),
-    (0, "", "0"),
-])
+@pytest.mark.parametrize(
+    ("value", "spec", "expected"),
+    [
+        (None, ".2f", "N/A"),
+        (1234, ",", "1,234"),
+        (2.125, ".2f", "2.12"),
+        (Decimal("12.34"), ".2f", "12.34"),
+        (0, "", "0"),
+    ],
+)
 def test_format_numeric(value, spec, expected):
     assert _format_numeric(value, spec) == expected
 
@@ -227,16 +263,26 @@ def test_show_examples_filters_selects_and_limits(monkeypatch):
 def test_business_aggregates_use_all_valid_rows(taxi_zones, monkeypatch):
     printed = Mock()
     monkeypatch.setattr("cityflow.profile_data.print", printed, raising=False)
-    trips = pl.concat([
-        make_trips(fare_amount=10.0, trip_distance=1.0),
-        make_trips(fare_amount=20.0, trip_distance=3.0,
-                   tpep_pickup_datetime=START + timedelta(minutes=30),
-                   tpep_dropoff_datetime=START + timedelta(minutes=55)),
-        make_trips(fare_amount=30.0, trip_distance=5.0, PULocationID=236, DOLocationID=161,
-                   tpep_pickup_datetime=START + timedelta(days=1, hours=1),
-                   tpep_dropoff_datetime=START + timedelta(days=1, hours=1, minutes=20)),
-        make_trips(fare_amount=-999.0, trip_distance=100.0),
-    ])
+    trips = pl.concat(
+        [
+            make_trips(fare_amount=10.0, trip_distance=1.0),
+            make_trips(
+                fare_amount=20.0,
+                trip_distance=3.0,
+                tpep_pickup_datetime=START + timedelta(minutes=30),
+                tpep_dropoff_datetime=START + timedelta(minutes=55),
+            ),
+            make_trips(
+                fare_amount=30.0,
+                trip_distance=5.0,
+                PULocationID=236,
+                DOLocationID=161,
+                tpep_pickup_datetime=START + timedelta(days=1, hours=1),
+                tpep_dropoff_datetime=START + timedelta(days=1, hours=1, minutes=20),
+            ),
+            make_trips(fare_amount=-999.0, trip_distance=100.0),
+        ]
+    )
 
     business_questions(valid_trips(trips))
 
@@ -246,8 +292,11 @@ def test_business_aggregates_use_all_valid_rows(taxi_zones, monkeypatch):
     printed.assert_any_call("Average distance: 3.00")
     printed.assert_any_call("Average duration:", timedelta(minutes=20))
     printed.assert_any_call("Busiest hour: 12:00 - 13:00 (2 trips)")
-    tables = {call.args[0]: call.args[1] for call in printed.call_args_list
-              if len(call.args) == 2 and isinstance(call.args[1], pl.DataFrame)}
+    tables = {
+        call.args[0]: call.args[1]
+        for call in printed.call_args_list
+        if len(call.args) == 2 and isinstance(call.args[1], pl.DataFrame)
+    }
     assert tables["Top 10 pickup locations: "].to_dicts() == [
         {"PULocationID": 161, "count": 2, "Zone": "Midtown Center"},
         {"PULocationID": 236, "count": 1, "Zone": "Upper East Side North"},
@@ -257,10 +306,12 @@ def test_business_aggregates_use_all_valid_rows(taxi_zones, monkeypatch):
         {"DOLocationID": 161, "count": 1, "Zone": "Midtown Center"},
     ]
     assert tables["Number of trips per day: "].to_dicts() == [
-        {"date": date(2025, 1, 15), "trips": 2}, {"date": date(2025, 1, 16), "trips": 1},
+        {"date": date(2025, 1, 15), "trips": 2},
+        {"date": date(2025, 1, 16), "trips": 1},
     ]
     assert tables["Number of trips per hour: "].to_dicts() == [
-        {"hour": 12, "trips": 2}, {"hour": 13, "trips": 1},
+        {"hour": 12, "trips": 2},
+        {"hour": 13, "trips": 1},
     ]
 
 
