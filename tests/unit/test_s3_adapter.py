@@ -2,11 +2,23 @@ from pathlib import Path
 
 import pytest
 
-from cityflow.storage.s3_adapter import S3StorageAdapter, StorageError
+from cityflow.storage import s3_adapter
+from cityflow.storage.s3_adapter import S3StorageAdapter, StorageError, create_s3_client
 
 BUCKET = "test-bucket"
 KEY = "raw/example.txt"
 CONTENT = b"Content"
+S3_ENVIRONMENT = {
+    "S3_ENDPOINT_URL": "http://127.0.0.1:9000",
+    "S3_ACCESS_KEY": "test-access-key",
+    "S3_SECRET_KEY": "test-secret-key",
+}
+
+
+@pytest.fixture
+def s3_environment(monkeypatch):
+    for name, value in S3_ENVIRONMENT.items():
+        monkeypatch.setenv(name, value)
 
 
 def upload_text_file(
@@ -109,3 +121,34 @@ def test_read_bytes_missing_bucket_raises_storage_error(adapter):
     missing_bucket_adapter = S3StorageAdapter("no-such-bucket", adapter.client)
     with pytest.raises(StorageError):
         missing_bucket_adapter.read_bytes(KEY)
+
+
+def test_create_s3_client_reads_endpoint_and_credentials_from_the_environment(
+    s3_environment, monkeypatch
+):
+    calls = []
+    monkeypatch.setattr(
+        s3_adapter.boto3, "client", lambda *args, **kwargs: calls.append((args, kwargs))
+    )
+
+    create_s3_client()
+
+    assert calls == [
+        (
+            ("s3",),
+            {
+                "endpoint_url": "http://127.0.0.1:9000",
+                "aws_access_key_id": "test-access-key",
+                "aws_secret_access_key": "test-secret-key",
+                "region_name": "us-east-1",
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize("missing", list(S3_ENVIRONMENT))
+def test_create_s3_client_missing_variable_raises_key_error(s3_environment, monkeypatch, missing):
+    monkeypatch.delenv(missing)
+
+    with pytest.raises(KeyError, match=missing):
+        create_s3_client()
