@@ -3,8 +3,8 @@
 **Status:** in progress for AB#7. The application frame, the data access
 layer, the sidebar filters, the KPIs, the charts and the pipeline status page
 are implemented, and it runs locally or as a Docker Compose service
-(section 11). Screenshots and the check on the development server come next
-(section 12).
+(section 11). Screenshots are in section 12. The check on the development
+server is still open (section 13).
 
 The dashboard is a Streamlit application in the `cityflow.dashboard` package
 (`src/cityflow/dashboard/`). It reads **only Gold**
@@ -260,7 +260,9 @@ dashboard starts and stops independently of Dagster.
 
 The image runs Streamlit headless on `0.0.0.0:8501`, sends no usage
 statistics, does not look up the machine's public IP at start
-(`browser.serverAddress=localhost`) and does not watch its files for a reload.
+(`browser.serverAddress=localhost`), does not watch its files for a reload,
+and shows the viewer toolbar only (`client.toolbarMode=viewer`): no "Deploy"
+button or other developer options.
 
 **On a development machine.** With Gold in `.local/data/gold/cityflow.duckdb`
 (the Dagster services write it there, or copy `dbt/cityflow.duckdb`):
@@ -271,6 +273,16 @@ docker compose --profile dashboard ps        # healthy within about 30 s
 ```
 
 Open http://127.0.0.1:8501.
+
+Compose checks the variables of every service in `compose.yaml`, also of
+services it does not start, so `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY`
+must have a value even though the dashboard needs neither. On a machine whose
+`.env` does not set them, give placeholders for the current shell; RustFS is
+not started:
+
+```powershell
+$env:RUSTFS_ACCESS_KEY = "unused"; $env:RUSTFS_SECRET_KEY = "unused"
+```
 
 **On the VM.** Run the commands in the repository folder on VM 110. Gold is
 `/srv/cityflow/gold/cityflow.duckdb`, which the Dagster services build
@@ -319,8 +331,36 @@ them. A separate dependency group for the dashboard would make it much
 smaller, at the cost of changing the Dagster image and the lock file.
 
 
-## 12. Next steps
+## 12. Screenshots
+
+Taken on 2026-12-10 from the Docker service on a development machine, with the
+January and February 2025 Gold build.
+
+**Trips, no filter:** the KPIs, the daily and monthly trips and the total
+charged per day.
+
+![Trips page without filters](images/dashboard-trips.png)
+
+The other six charts below them:
+
+![Trips page charts without filters](images/dashboard-trips-charts.png)
+
+**Trips, payment type Cash:** every KPI and chart follows the filter. The
+average card tip shows "–", because cash trips record no tip, and JFK Airport
+becomes the busiest pickup zone.
+
+![Trips page with the Cash filter](images/dashboard-trips-cash.png)
+
+![Trips page charts with the Cash filter](images/dashboard-trips-cash-charts.png)
+
+**Pipeline status:** the last successful build, the rows of each month and the
+rows each quality rule rejected.
+
+![Pipeline status page](images/dashboard-pipeline-status.png)
+
+
+## 13. Next steps
 
 | Step | Issue task |
 |---|---|
-| Run the dashboard service on the development server, add screenshots | 7.7 |
+| Run the dashboard service on the development server (VM 110). It needs Docker access on the VM, which the mentor has. | 7.7 |

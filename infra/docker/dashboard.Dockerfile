@@ -37,11 +37,13 @@ EXPOSE 8501
 # published port; no usage statistics are sent. serverAddress only sets the
 # URL printed at start: without it Streamlit asks an outside service for the
 # machine's public IP. The code in the image never changes, so files are not
-# watched for a reload.
+# watched for a reload. The viewer toolbar leaves out developer items such as
+# the "Deploy" button, which mean nothing to someone reading the dashboard.
 CMD ["streamlit", "run", "src/cityflow/dashboard/app.py", \
      "--server.headless=true", \
      "--server.address=0.0.0.0", \
      "--server.port=8501", \
      "--server.fileWatcherType=none", \
+     "--client.toolbarMode=viewer", \
      "--browser.serverAddress=localhost", \
      "--browser.gatherUsageStats=false"]

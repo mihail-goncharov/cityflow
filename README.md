@@ -251,6 +251,8 @@ date. It has two pages: **Trips** (KPIs and charts with filters) and
 **Pipeline status** (the last successful Gold build and the quality of each
 month).
 
+![Trips page of the dashboard](docs/images/dashboard-trips.png)
+
 In Docker, next to the Dagster services, with Gold mounted read-only:
 
 ```
@@ -259,7 +261,7 @@ docker compose --profile dashboard up -d --build dashboard
 
 It listens on `127.0.0.1:8501`; on the VM, open it through
 `ssh -L 8501:127.0.0.1:8501 <user>@cityflow-dev`. Data access, caching, the
-messages and the Docker service are in
+messages, the Docker service and more screenshots are in
 [`docs/dashboard.md`](docs/dashboard.md).
 
 ## Tests and coverage
