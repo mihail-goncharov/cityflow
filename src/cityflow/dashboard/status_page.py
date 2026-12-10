@@ -18,6 +18,8 @@ BUILD_HELP = (
     "When the last Gold build whose tests all passed finished. A build whose "
     "tests fail leaves this time unchanged."
 )
+# Thousands separators, as on the cards: 3,475,226 instead of 3475226.
+ROW_COUNT = st.column_config.NumberColumn(format="localized")
 MONTH_COLUMNS = {
     "source_month": "Month",
     "processed_at_utc": "Silver processed (UTC)",
@@ -55,7 +57,15 @@ def render_status(database: Path) -> None:
         )
 
     st.subheader("Rows per month")
-    st.dataframe(months.rename(MONTH_COLUMNS), hide_index=True)
+    st.dataframe(
+        months.rename(MONTH_COLUMNS),
+        hide_index=True,
+        column_config={
+            "Input rows": ROW_COUNT,
+            "Accepted rows": ROW_COUNT,
+            "Rejected rows": ROW_COUNT,
+        },
+    )
 
     rules = status_queries.rejection_rules(database)
     if rules.is_empty():

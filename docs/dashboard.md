@@ -87,7 +87,8 @@ list, so a filter means the same thing on every KPI and chart:
 - Filters combine with `AND`.
 - A filter that matches nothing gives an empty result, not an error.
 - The columns are unqualified. `dim_payment_type` also has `payment_type`, so a
-  query that joins a `dim_*` table filters `fct_trips` in a CTE first.
+  query joins it with `USING (payment_type)`, which keeps a single
+  `payment_type` column; `dim_zone` shares no column name with `fct_trips`.
 
 **The sidebar** (`sidebar.py`) offers what Gold holds: the dates between its
 first and last pickup date, every TLC zone for pickup and drop-off, and every

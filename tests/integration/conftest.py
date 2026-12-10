@@ -55,8 +55,10 @@ class MotoStorage(S3StorageResource):
         """Copy every Silver object to the local folder and return it.
 
         The folder gets the same year=<YYYY>/month=<MM>/ layout as the bucket,
-        which is what the dbt sources read (dbt/models/staging/_sources.yml):
-        the Parquet file, manifest.json and quality_summary.json.
+        which is what Gold reads: the Parquet file through the dbt source
+        (dbt/models/staging/_sources.yml), and manifest.json and
+        quality_summary.json through the staging models that read them with
+        read_json (docs/gold.md, section 1).
         """
         adapter = self.get_adapter()
         root = Path(self.local_silver_root)

@@ -28,8 +28,10 @@ def where_clause(filters: Filters) -> tuple[str, list[object]]:
     """Return the WHERE clause on fct_trips columns and its parameters.
 
     Returns ("", []) when nothing is filtered. Both dates are inclusive. The
-    column names are unqualified: when a query joins a dim_* table, filter
-    fct_trips in a CTE first, because dim_payment_type also has payment_type.
+    column names are unqualified, so a query that joins a dim_* table must
+    leave them unambiguous: join dim_payment_type with USING (payment_type),
+    which keeps a single payment_type column; dim_zone shares no column name
+    with fct_trips.
     """
     conditions: list[str] = []
     params: list[object] = []
