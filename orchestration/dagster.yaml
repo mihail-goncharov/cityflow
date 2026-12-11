@@ -1,0 +1,22 @@
+# Dagster instance settings (docs/orchestration.md, sections 7 and 11).
+# Dagster reads this file from the folder named in DAGSTER_HOME, so run with
+# DAGSTER_HOME=<repository>/orchestration (an absolute path). The code location
+# (cityflow.orchestration.definitions) refuses to load if DAGSTER_HOME does not
+# give Dagster the run limit below, so it cannot be skipped by accident.
+
+# Storage is not configured on purpose. Dagster's default is SQLite files under
+# $DAGSTER_HOME (history/, storage/, schedules/), which is what a single node
+# needs. A `base_dir` here would be resolved against the folder dagster is run
+# from, not DAGSTER_HOME, and would put the files outside orchestration/.
+
+# One active pipeline run at a time on the shared VM: it has 8 GB of memory,
+# and the DuckDB file allows a single writer. Further runs wait in the queue.
+# The queue is applied by the Dagster daemon, which `dagster dev` starts.
+run_coordinator:
+  module: dagster
+  class: QueuedRunCoordinator
+  config:
+    max_concurrent_runs: 1
+
+telemetry:
+  enabled: false

@@ -34,6 +34,15 @@ coverage.xml
 *.sqlite3
 *.db
 
+# ----- Dagster runtime files (orchestration/dagster.yaml stays tracked) -----
+orchestration/history/
+orchestration/storage/
+orchestration/schedules/
+orchestration/.nux/
+orchestration/.telemetry/
+orchestration/.logs_queue/
+.tmp_dagster_home_*/
+
 # ----- dbt build output -----
 target/
 dbt_packages/

@@ -8,11 +8,14 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "boto3>=1.43.114",
+    "dagster>=1.13.31",
+    "dagster-webserver>=1.13.31",
     "dbt-core",
     "dbt-duckdb",
     "httpx>=0.28.1",
     "polars>=1.44.2",
     "pyarrow>=25.0.1",
+    "pyyaml>=6.0.3",
 ]
 
 
@@ -34,6 +37,7 @@ dev = [
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.0",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 [tool.ruff.lint]
@@ -57,6 +61,9 @@ addopts = "--strict-markers -m 'not rustfs' --cov=cityflow --cov-report=term-mis
 markers = [
     "rustfs: needs a running RustFS and S3_* environment; run explicitly with -m rustfs",
 ]
+
+[tool.dagster]
+module_name = "cityflow.orchestration.definitions"
 
 [tool.coverage.run]
 branch = true
