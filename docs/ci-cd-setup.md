@@ -48,12 +48,12 @@ On a Pull Request to `main` or a push to `main`, the `ci` job runs, in order:
 repository sanity checks, ShellCheck, Gitleaks, the Docker Compose
 configuration check, uv and the locked dependencies, pip-audit, Ruff lint and
 format check, mypy, unit tests, integration tests with the coverage gate,
-`dbt build` with every dbt test on the Silver fixture, and the RustFS tests
+the dbt checks (see "dbt checks" below), and the RustFS tests
 against a temporary RustFS started inside the job. A missing `uv.lock` fails CI.
 
 **RustFS tests.** The job container has no Docker, so the step downloads the
-official RustFS Linux binary (a pinned version, checked by SHA-256), starts it on `127.0.0.1:9000` with an empty data
-folder and keys generated for that run, creates a `cityflow-ci` bucket and
+official RustFS Linux binary (a pinned version, checked by SHA-256), starts it
+on `127.0.0.1:9000` with an empty data folder and keys generated for that run, creates a `cityflow-ci` bucket and
 runs `pytest -m rustfs`. Nothing outside the job container is touched.
 
 **Docker images.** The "Build Docker images" step builds both images. Job
@@ -88,8 +88,10 @@ uv lock --check --python 3.13
 uv sync --locked --python 3.13 --group ci
 bash infra/scripts/audit-dependencies.sh
 uv run --no-sync ruff check .
+uv run --no-sync ruff format --check .
 uv run --no-sync mypy
 POLARS_FORCE_PKG=compat uv run --no-sync pytest -q
+POLARS_FORCE_PKG=compat bash infra/scripts/check-dbt.sh
 ```
 
 Pytest reads its coverage options from `pyproject.toml`: it measures statements
@@ -115,6 +117,64 @@ The workflow uses upload-artifact v3 for
 
 Until CD prerequisites below are complete, **leave ENABLE_DEPLOY unset**.
 The deploy job then skips and no SSH secret is required.
+
+## dbt checks
+
+Both `.forgejo/workflows/ci.yaml` and the GitHub mirror's
+`.github/workflows/ci.yml` run `bash infra/scripts/check-dbt.sh` after the Python
+quality gates. The script uses the installed, locked `dbt-core` and `dbt-duckdb`
+dependencies via `uv run --no-sync`. The workflow sets `POLARS_FORCE_PKG=compat`
+for the fixture generator, just as it does for pytest.
+
+For each of the `trips` and `empty` variants, the script generates Silver
+Parquet through `cityflow.gold.fixture` and runs a full
+[`dbt build`](https://docs.getdbt.com/reference/commands/build) with partial
+parsing disabled. This parses and compiles the project, loads the committed
+seeds, builds all models, and runs the YAML unit tests and all data
+tests (keys, nulls, relationships and reconciliation with Silver). A failed
+fixture generation, model or test fails the CI job and blocks Forgejo deploy.
+
+Each variant uses a fresh temporary DuckDB database and fixture directory.
+The script explicitly selects the committed `dbt/profiles.yml` profile's `dev`
+target, overrides `CITYFLOW_SILVER_ROOT` and `CITYFLOW_DUCKDB_PATH`, and fixes
+`source_months` to the fixture's January 2025. It disables dbt anonymous usage
+statistics. After dependencies are installed, the checks need no network,
+RustFS, credentials or real taxi data. Temporary fixtures and databases are
+removed on exit, including on failure.
+
+Run locally after `uv sync --locked --group ci`:
+
+```bash
+bash infra/scripts/check-dbt.sh
+```
+
+Diagnostics remain in `dbt/target/ci/<variant>/` (manifest, run results and
+compiled SQL) and `dbt/logs/ci/<variant>/` (dbt logs), both ignored by Git.
+An `always()` upload step retains these directories as the `dbt` artifact for
+14 days, including after failures. If the build never starts, there may be no
+reports to upload. The check covers synthetic data and empty input; it does
+not validate production data or storage connectivity.
+
+### Native runtime crashes (exit 132)
+
+Exit 132 usually indicates `SIGILL` (an illegal CPU instruction). If the
+fixture succeeds but dbt stops before `Registered adapter: duckdb`, a native
+dependency may require CPU instructions that the runner VM does not expose.
+`POLARS_FORCE_PKG=compat` only selects the Polars runtime; it does not change
+DuckDB's binary. The script prints the CPU model/flags and DuckDB version,
+then imports DuckDB and executes `SELECT 1` before building any models.
+Python's fault handler is enabled for both this probe and dbt to identify
+where a native crash occurs. Probe failures still fail CI.
+
+Check VM 111's CPU configuration in Proxmox. `x86-64-v2` and
+`x86-64-v2-AES` do not expose AVX/AVX2. On a single host with those features,
+selecting CPU type `host` exposes the physical CPU's capabilities. Schedule
+a full shutdown and start of the runner VM to apply a CPU-type change, then
+rerun CI. For migration between different hosts, choose a CPU model supported
+by every destination instead. See the
+[Proxmox CPU type documentation](https://pve.proxmox.com/pve-docs/qm.1.html#_cpu_type).
+CPU passthrough cannot add instructions absent from the physical processor;
+if the probe still fails, use its traceback to investigate the failing binary.
 
 ## Shell script checks with ShellCheck
 

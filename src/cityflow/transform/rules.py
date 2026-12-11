@@ -4,15 +4,13 @@ import polars as pl
 
 from cityflow.ingestion.download import parse_month
 from cityflow.transform.reasons import RejectReason
-from cityflow.transform.silver import MONEY_COLUMNS
-
-# Money columns with no reason code of their own (fare and total have one).
-OTHER_MONEY_COLUMNS = [
-    column for column in MONEY_COLUMNS if column not in ("fare_amount", "total_amount")
-]
 
 MAX_FARE = 1000
+# Technical bound, not a business limit: far below the Int64 cents overflow
+# and the Float64 exact-cent limit (docs/medallion.md section 7.1).
+MAX_MONEY_AMOUNT = 1_000_000_000
 MAX_DISTANCE_MILES = 200
+MIN_DURATION = timedelta(seconds=1)
 MAX_DURATION = timedelta(hours=5)
 
 MIN_LOCATION_ID = 1
@@ -22,6 +20,20 @@ PICKUP = "tpep_pickup_datetime"
 DROPOFF = "tpep_dropoff_datetime"
 PICKUP_LOCATION = "PULocationID"
 DROPOFF_LOCATION = "DOLocationID"
+
+TOTAL_AMOUNT = "total_amount"
+# The money columns of docs/medallion.md section 4.1 without fare_amount and
+# total_amount, which have reason codes of their own.
+OTHER_MONEY_COLUMNS = [
+    "extra",
+    "mta_tax",
+    "tip_amount",
+    "tolls_amount",
+    "improvement_surcharge",
+    "congestion_surcharge",
+    "Airport_fee",
+    "cbd_congestion_fee",
+]
 
 
 def _finite_and(column: str, condition: pl.Expr) -> pl.Expr:
@@ -64,14 +76,19 @@ def dropoff_before_pickup() -> pl.Expr:
 
 
 def zero_duration_with_distance() -> pl.Expr:
-    """True when pickup and dropoff are the same instant but the trip has distance.
+    """True when the trip lasts less than one second but has distance.
 
-    Zero distance with zero duration is not this rule; distance_not_positive
-    covers it.
+    Silver stores the duration in whole seconds, so a trip shorter than
+    MIN_DURATION (for example 500 ms) would become 0 there; it counts as zero
+    duration. A dropoff earlier than the pickup is dropoff_before_pickup, and
+    zero distance is distance_not_positive, not this rule.
     """
+    duration = pl.col(DROPOFF) - pl.col(PICKUP)
     return _finite_and(
         "trip_distance",
-        (pl.col(PICKUP) == pl.col(DROPOFF)) & (pl.col("trip_distance") > 0),
+        (duration >= pl.lit(timedelta(0)))
+        & (duration < pl.lit(MIN_DURATION))
+        & (pl.col("trip_distance") > 0),
     )
 
 
@@ -151,21 +168,37 @@ def non_finite_distance() -> pl.Expr:
 
 def missing_total_amount() -> pl.Expr:
     """True when total_amount is null (Silver's total_amount_cents is not null)."""
-    return _missing("total_amount")
+    return _missing(TOTAL_AMOUNT)
 
 
 def non_finite_total_amount() -> pl.Expr:
     """True when total_amount is NaN or infinite."""
-    return _non_finite("total_amount")
+    return _non_finite(TOTAL_AMOUNT)
 
 
 def non_finite_money_amount() -> pl.Expr:
     """True when any money column other than fare and total is NaN or infinite.
 
-    Fare and total have their own reason codes. Null in these columns is
-    allowed and stays null in Silver.
+    Null is allowed in these columns and never matches.
     """
     return pl.any_horizontal(*[_non_finite(column) for column in OTHER_MONEY_COLUMNS])
+
+
+def money_out_of_range() -> pl.Expr:
+    """True when total_amount or another money column is beyond MAX_MONEY_AMOUNT.
+
+    Only the size matters, so a large negative amount is out of range too;
+    exactly MAX_MONEY_AMOUNT is accepted. fare_amount has its own bounds. Null
+    and non-finite values never match: they have their own reason codes. The
+    column is cast to Float64 first, because abs() of the smallest value of an
+    integer dtype (e.g. Int32 -2,147,483,648) overflows and stays negative.
+    """
+    return pl.any_horizontal(
+        *[
+            _finite_and(column, pl.col(column).cast(pl.Float64).abs() > MAX_MONEY_AMOUNT)
+            for column in [TOTAL_AMOUNT, *OTHER_MONEY_COLUMNS]
+        ]
+    )
 
 
 def missing_pickup_location() -> pl.Expr:
@@ -212,6 +245,7 @@ def reject_rules(month: str) -> dict[RejectReason, pl.Expr]:
         RejectReason.MISSING_TOTAL_AMOUNT: missing_total_amount(),
         RejectReason.NON_FINITE_TOTAL_AMOUNT: non_finite_total_amount(),
         RejectReason.NON_FINITE_MONEY_AMOUNT: non_finite_money_amount(),
+        RejectReason.MONEY_OUT_OF_RANGE: money_out_of_range(),
         RejectReason.MISSING_PICKUP_LOCATION: missing_pickup_location(),
         RejectReason.MISSING_DROPOFF_LOCATION: missing_dropoff_location(),
         RejectReason.INVALID_PICKUP_LOCATION: invalid_pickup_location(),

@@ -118,20 +118,22 @@ jobs:
           uv run --no-sync pytest tests/integration -q --cov-append \
             --cov-report="markdown-append:$FORGEJO_STEP_SUMMARY"
 
-      - name: dbt build and data tests on the Silver fixture
+      - name: dbt checks (fixture builds and tests)
         shell: bash
         env:
           POLARS_FORCE_PKG: compat
-        run: |
-          set -euo pipefail
-          # Isolated: the fixture, the DuckDB file and dbt's artifacts live in
-          # a temporary folder, never in dbt/.
-          work="$(mktemp -d)"
-          uv run --no-sync python -m cityflow.gold.fixture "$work"
-          CITYFLOW_SILVER_ROOT="$work/silver/nyc_tlc/yellow_taxi" \
-          CITYFLOW_DUCKDB_PATH="$work/cityflow.duckdb" \
-            uv run --no-sync dbt build --project-dir dbt --profiles-dir dbt \
-              --target-path "$work/target" --log-path "$work/logs"
+        run: bash infra/scripts/check-dbt.sh
+
+      - name: Upload dbt reports
+        if: ${{ always() }}
+        uses: https://code.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: dbt
+          path: |
+            dbt/target/ci/
+            dbt/logs/ci/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: RustFS integration tests (temporary RustFS in the job)
         shell: bash

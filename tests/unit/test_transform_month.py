@@ -17,7 +17,7 @@ from cityflow.ingestion.manifest import (
 )
 from cityflow.ingestion.pipeline import build_object_key
 from cityflow.ingestion.validate import ValidationError
-from cityflow.storage.s3_adapter import S3StorageAdapter
+from cityflow.storage.s3_adapter import S3StorageAdapter, StorageError
 from cityflow.transform import __main__ as cli
 from cityflow.transform import pipeline as pipeline_module
 from cityflow.transform.layer_manifest import read_layer_manifest
@@ -345,6 +345,89 @@ def test_raw_file_that_is_not_parquet_fails_and_writes_nothing(
         run(adapter, tmp_path)
 
     assert sorted(adapter.list_objects("")) == keys_before
+
+
+def fail_upload_of(
+    adapter: S3StorageAdapter, monkeypatch: pytest.MonkeyPatch, layer: Layer
+) -> None:
+    """Make the upload of one layer's data object fail; other uploads work."""
+    original_upload = adapter.upload_object
+
+    def upload(local_path: Path, key: str) -> None:
+        if key == build_layer_key(layer, MONTH):
+            raise StorageError("boom")
+        original_upload(local_path, key)
+
+    monkeypatch.setattr(adapter, "upload_object", upload)
+
+
+def silver_status(adapter: S3StorageAdapter) -> str:
+    manifest = read_layer_manifest(adapter, build_layer_manifest_key("silver", MONTH))
+    assert manifest is not None
+    return manifest.publication_status
+
+
+@pytest.mark.parametrize("failing_layer", ["bronze", "quarantine"])
+def test_rerun_failing_before_silver_marks_the_month_unfinished(
+    adapter: S3StorageAdapter,
+    tmp_path: Path,
+    raw_bytes: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    failing_layer: Layer,
+) -> None:
+    run(adapter, tmp_path, name="first")
+    summary_before = adapter.read_bytes(build_quality_summary_key(MONTH))
+    fail_upload_of(adapter, monkeypatch, failing_layer)
+
+    with pytest.raises(StorageError):
+        run(adapter, tmp_path, name="second")
+
+    # The old Silver is no longer marked complete, and its summary still
+    # matches it: a new summary is never written next to old Silver.
+    assert silver_status(adapter) == "pending"
+    assert adapter.read_bytes(build_quality_summary_key(MONTH)) == summary_before
+
+
+def test_failed_silver_upload_leaves_silver_pending_and_a_rerun_completes(
+    adapter: S3StorageAdapter,
+    tmp_path: Path,
+    raw_bytes: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run(adapter, tmp_path, name="first")
+    fail_upload_of(adapter, monkeypatch, "silver")
+
+    with pytest.raises(StorageError):
+        run(adapter, tmp_path, name="second")
+    monkeypatch.undo()
+
+    assert silver_status(adapter) == "pending"
+
+    run(adapter, tmp_path, name="third")
+
+    assert silver_status(adapter) == "published"
+
+
+def test_cleanup_failure_in_silver_leaves_silver_pending(
+    adapter: S3StorageAdapter,
+    tmp_path: Path,
+    raw_bytes: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run(adapter, tmp_path, name="first")
+    stale_key = f"{build_layer_folder('silver', MONTH)}/part-0.parquet"
+    adapter.write_bytes(stale_key, b"old run")
+
+    def failing_delete(key: str) -> None:
+        raise StorageError("boom")
+
+    monkeypatch.setattr(adapter, "delete_object", failing_delete)
+
+    with pytest.raises(StorageError):
+        run(adapter, tmp_path, name="second")
+
+    assert silver_status(adapter) == "pending"
+    assert adapter.read_bytes(stale_key) == b"old run"
 
 
 @pytest.fixture()

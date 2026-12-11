@@ -7,8 +7,10 @@
     manifest.json) read their files with it. They are not dbt sources, because
     in Dagster they belong to the silver/yellow_trips asset, and dagster-dbt
     gives every dbt source an asset key of its own.
+
+    The root goes inside a SQL string literal, so each ' in it is doubled to ''.
 -#}
-    {%- set root = env_var('CITYFLOW_SILVER_ROOT', 'CITYFLOW_SILVER_ROOT_is_not_set').rstrip('/') -%}
+    {%- set root = env_var('CITYFLOW_SILVER_ROOT', 'CITYFLOW_SILVER_ROOT_is_not_set').rstrip('/').replace("'", "''") -%}
     [{%- for month in var('source_months') -%}
         '{{ root }}/year={{ month[:4] }}/month={{ month[5:] }}/{{ filename }}'{{ ', ' if not loop.last }}
     {%- endfor -%}]

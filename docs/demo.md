@@ -111,7 +111,7 @@ folders for the same month.
 **Say:**
 - Bronze keeps every row unchanged and adds lineage, including a row ID by
   position, so identical trips stay distinguishable.
-- 21 quality rules mark each row with every reason it fails. Failing rows go
+- Quality rules with 22 reject reasons mark each row with every reason it fails. Failing rows go
   to Quarantine with their reasons; nothing is silently dropped.
 - Silver stores money in integer cents and adds date, hour, duration and
   flags.

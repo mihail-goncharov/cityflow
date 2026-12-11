@@ -5,6 +5,7 @@ import pytest
 
 from cityflow.transform.reasons import RejectReason
 from cityflow.transform.rules import (
+    MAX_MONEY_AMOUNT,
     OTHER_MONEY_COLUMNS,
     distance_not_positive,
     distance_too_high,
@@ -21,6 +22,7 @@ from cityflow.transform.rules import (
     missing_pickup_datetime,
     missing_pickup_location,
     missing_total_amount,
+    money_out_of_range,
     non_finite_distance,
     non_finite_fare,
     non_finite_money_amount,
@@ -153,6 +155,25 @@ def test_zero_duration_with_distance_needs_equal_times_and_positive_distance() -
     ]
 
 
+def test_zero_duration_with_distance_flags_subsecond_trips() -> None:
+    # Silver keeps whole seconds, so anything under one second would become 0.
+    trips = [
+        (T0, T0 + timedelta(milliseconds=500), 3.05),
+        (T0, T0 + timedelta(microseconds=999_999), 3.05),
+        (T0, T0 + timedelta(seconds=1), 3.05),  # the minimum is accepted
+        (T0, T0 - timedelta(milliseconds=500), 3.05),  # dropoff_before_pickup's
+        (T0, T0 + timedelta(milliseconds=500), 0.0),  # distance rule's job
+    ]
+
+    assert evaluate_trips(zero_duration_with_distance(), trips) == [
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+
+
 def test_duration_too_long_accepts_exactly_five_hours() -> None:
     five_hours = timedelta(hours=5)
     trips = [
@@ -275,17 +296,20 @@ def test_total_amount_rules_flag_null_and_non_finite_separately() -> None:
     ]
 
 
+def money_frame(column: str, values: list[float | None]) -> pl.DataFrame:
+    """Every money column except total filled with 1.0; one column gets the values."""
+    return pl.DataFrame(
+        {name: [1.0] * len(values) for name in ["total_amount", *OTHER_MONEY_COLUMNS]}
+    ).with_columns(pl.Series(column, values, dtype=pl.Float64))
+
+
 @pytest.mark.parametrize("column", OTHER_MONEY_COLUMNS)
 def test_non_finite_money_amount_flags_each_other_money_column(column: str) -> None:
-    frame = pl.DataFrame({name: [1.0] * len(VALUES) for name in OTHER_MONEY_COLUMNS}).with_columns(
-        pl.Series(column, VALUES, dtype=pl.Float64)
-    )
+    result = money_frame(column, VALUES).select(non_finite_money_amount().alias("hit"))
 
-    result = frame.select(non_finite_money_amount().alias("hit")).to_series()
-
-    assert result.null_count() == 0
+    assert result["hit"].null_count() == 0
     # Null is allowed in these columns; only NaN and infinities are rejected.
-    assert result.to_list() == [
+    assert result["hit"].to_list() == [
         False,
         False,
         False,
@@ -298,10 +322,54 @@ def test_non_finite_money_amount_flags_each_other_money_column(column: str) -> N
     ]
 
 
-def test_other_money_columns_exclude_fare_and_total() -> None:
-    assert "fare_amount" not in OTHER_MONEY_COLUMNS
-    assert "total_amount" not in OTHER_MONEY_COLUMNS
-    assert len(OTHER_MONEY_COLUMNS) == 8
+MONEY_VALUES = [
+    -MAX_MONEY_AMOUNT - 0.01,
+    -MAX_MONEY_AMOUNT,
+    0.0,
+    MAX_MONEY_AMOUNT,
+    MAX_MONEY_AMOUNT + 0.01,
+    1e17,
+    None,
+    NAN,
+    INF,
+]
+
+
+@pytest.mark.parametrize("column", ["total_amount", *OTHER_MONEY_COLUMNS])
+def test_money_out_of_range_flags_each_money_column(column: str) -> None:
+    result = money_frame(column, MONEY_VALUES).select(money_out_of_range().alias("hit"))
+
+    assert result["hit"].null_count() == 0
+    # The limit itself is accepted in both directions. Null, NaN and infinity
+    # have their own reason codes and are not "out of range".
+    assert result["hit"].to_list() == [
+        True,
+        False,
+        False,
+        False,
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+
+
+def test_money_out_of_range_handles_integer_columns_without_overflow() -> None:
+    # abs() of Int32's smallest value overflows in Int32 and stays negative.
+    frame = money_frame("total_amount", [1.0, 1.0]).with_columns(
+        pl.Series("extra", [-(2**31), 30_000_000], dtype=pl.Int32)
+    )
+
+    result = frame.select(money_out_of_range().alias("hit"))
+
+    assert result["hit"].to_list() == [True, False]
+
+
+def test_money_out_of_range_does_not_apply_to_fare_amount() -> None:
+    frame = money_frame("total_amount", [1.0]).with_columns(pl.lit(1e17).alias("fare_amount"))
+
+    assert frame.select(money_out_of_range()).item() is False
 
 
 def test_missing_datetime_rules_flag_the_null_timestamp() -> None:

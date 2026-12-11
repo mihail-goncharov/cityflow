@@ -121,7 +121,7 @@ failure shows at once which kind failed:
 | Type check | `mypy` | — |
 | Unit tests | `pytest tests/unit --cov-fail-under=0` | moto, mock HTTP, `tmp_path` |
 | Integration tests and coverage gate | `pytest tests/integration --cov-append` | moto bucket and DuckDB file per test |
-| dbt build and data tests | `dbt build` on the Silver fixture | fixture, DuckDB and dbt artifacts in a `mktemp -d` folder |
+| dbt checks | `bash infra/scripts/check-dbt.sh`: `dbt build` on the Silver fixture and on an empty Silver file | fixtures and DuckDB files in a temporary folder; reports kept as the `dbt` artifact |
 | RustFS tests | `pytest -m rustfs` | a RustFS binary started in the job on `127.0.0.1`, empty data folder, keys generated for the run, bucket `cityflow-ci` |
 
 The unit test step collects coverage without checking it; the integration

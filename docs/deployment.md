@@ -29,7 +29,7 @@ flowchart TB
         C2 --> C3["uv, Python 3.13,<br/>uv sync --locked"] --> C4["pip-audit"]
         C4 --> C5["Ruff lint + format,<br/>mypy"] --> C6["unit tests<br/>(coverage)"]
         C6 --> C7["integration tests<br/>(moto S3, Dagster, dbt)<br/>coverage ≥ 80%"]
-        C7 --> C8["dbt build + tests<br/>on the fixture"] --> C9["RustFS tests against<br/>a temporary RustFS"]
+        C7 --> C8["dbt checks<br/>(check-dbt.sh)"] --> C9["RustFS tests against<br/>a temporary RustFS"]
     end
 
     CI -->|any check fails| FAIL["PR blocked,<br/>no deploy"]

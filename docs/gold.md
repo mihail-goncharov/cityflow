@@ -345,7 +345,7 @@ first.
 uv sync --locked
 ```
 
-**Build on the fixture** (no RustFS, no credentials; the same check CI runs).
+**Build on the fixture** (no RustFS, no credentials).
 Use its own database file, so it does not replace the January marts:
 
 ```bash
@@ -357,6 +357,19 @@ CITYFLOW_DUCKDB_PATH=dbt/target/fixture.duckdb \
 
 It ends with `Done. PASS=141 WARN=0 ERROR=0`. `dbt/target/` is ignored by Git
 and is removed by `dbt clean`.
+
+**Run the same checks as CI** (fixture and empty-Silver builds in one go):
+
+```bash
+uv sync --locked --group ci
+bash infra/scripts/check-dbt.sh
+```
+
+This builds the complete project against both the nine-trip fixture and an
+empty Silver file, with separate temporary DuckDB databases. Unit and data
+tests must pass for both. Logs and dbt artifacts remain under `dbt/logs/ci/`
+and `dbt/target/ci/`; the temporary data and databases are removed on exit.
+See [dbt CI checks](ci-cd-setup.md#dbt-checks) for the workflow details.
 
 **Build January 2025 from RustFS.** Open the SSH tunnel (README, section 4)
 and keep it open. `S3_*` come from `.env`; replace `<bucket>` with the value of

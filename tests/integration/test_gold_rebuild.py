@@ -49,6 +49,10 @@ def dbt_build(work_dir: Path, fixture_dir: Path, database: Path) -> None:
         "-c",
         "from dbt.cli.main import cli; cli()",
         "build",
+        # The fixture is local; without this a DBT_TARGET=rustfs in the
+        # environment would make dbt require S3 credentials. Same as CI.
+        "--target",
+        "dev",
         "--project-dir",
         str(DBT_DIR),
         "--profiles-dir",
@@ -58,9 +62,11 @@ def dbt_build(work_dir: Path, fixture_dir: Path, database: Path) -> None:
         "--log-path",
         str(work_dir / "logs"),
     ]
-    # The command is fixed; the paths are temporary test folders.
+    # The command is fixed; the paths are temporary test folders. dbt loads a
+    # .env from its working directory, so it runs in the temporary folder: a
+    # developer's .env in the repository must not change what the test builds.
     result = subprocess.run(  # noqa: S603
-        command, cwd=ROOT, env=env, capture_output=True, text=True, check=False
+        command, cwd=work_dir, env=env, capture_output=True, text=True, check=False
     )
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
 
@@ -122,6 +128,31 @@ def test_building_twice_gives_identical_marts(rebuilt) -> None:
 
 def test_building_twice_creates_no_duplicate_keys(rebuilt) -> None:
     assert rebuilt["duplicate_keys"] == dict.fromkeys(MART_KEYS, 0)
+
+
+def test_a_silver_root_with_an_apostrophe_builds(tmp_path) -> None:
+    # The root is placed inside a SQL string literal, so a quote in a valid
+    # folder name must be escaped rather than end the literal early.
+    database = tmp_path / "gold.duckdb"
+    fixture_dir = tmp_path / "user's-data"
+    write_silver_fixture(fixture_dir)
+
+    dbt_build(tmp_path, fixture_dir, database)
+
+    assert {mart: len(t) for mart, t in read_marts(database).items()} == FIXTURE_ROWS
+
+
+def test_the_build_ignores_a_dbt_target_set_in_the_environment(tmp_path, monkeypatch) -> None:
+    # dbt reads DBT_TARGET; the fixture is local, so the test must always use dev.
+    monkeypatch.setenv("DBT_TARGET", "rustfs")
+    monkeypatch.delenv("S3_ACCESS_KEY", raising=False)
+    database = tmp_path / "gold.duckdb"
+    fixture_dir = tmp_path / "fixture"
+    write_silver_fixture(fixture_dir)
+
+    dbt_build(tmp_path, fixture_dir, database)
+
+    assert {mart: len(t) for mart, t in read_marts(database).items()} == FIXTURE_ROWS
 
 
 def test_a_build_replaces_the_marts_instead_of_adding_to_them(tmp_path) -> None:

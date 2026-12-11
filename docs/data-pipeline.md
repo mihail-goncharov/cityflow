@@ -15,7 +15,7 @@ flowchart LR
     end
 
     subgraph TRANSFORM["2. Transform (cityflow.transform)"]
-        B["Bronze<br/>+ lineage, row ID"] --> R{"quality rules<br/>21 reject reasons"}
+        B["Bronze<br/>+ lineage, row ID"] --> R{"quality rules<br/>22 reject reasons"}
         R -->|accepted| S["Silver<br/>cents, date, hour,<br/>duration, flags"]
         R -->|rejected| Q["Quarantine<br/>+ reject_reasons"]
     end
