@@ -141,6 +141,10 @@ time, and the code location refuses to load without it (`DagsterHomeError`).
 uv run --locked --env-file .env dagster dev
 ```
 
+Always run it from the repository root with `--env-file .env`, so that the
+webserver and the daemon, which apply the limit, get `DAGSTER_HOME` too. If the
+log says `Using temporary directory`, stop Dagster: the limit is not active.
+
 The UI opens at http://localhost:3000. Assets are added in the next issues; see
 [the orchestration design](/docs/orchestration.md).
 

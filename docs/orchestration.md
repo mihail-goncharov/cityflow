@@ -205,14 +205,29 @@ The runbook (section 10) therefore uses the UI or `dagster job launch`, never
 **The limit depends on `DAGSTER_HOME`.** Dagster reads `dagster.yaml` only from
 the folder named in `DAGSTER_HOME`. With the variable unset, `dagster dev`
 starts a temporary instance (`.tmp_dagster_home_*`) with default settings and
-no run limit. To stop that from happening unnoticed, the code location calls
-`cityflow.orchestration.instance.check_dagster_home()` when it is loaded. It
-loads the instance from `DAGSTER_HOME` the way Dagster does and fails unless
-the result is a `QueuedRunCoordinator` with `max_concurrent_runs: 1`. It
-checks the setting, not the folder's location, so it also works from a
-non-editable install and from a deployed copy of `dagster.yaml`. Dagster
-loads the code location both at startup and in every run worker, so with the
-wrong value the UI shows a load error and no run can start.
+Dagster's default limit of 10 runs instead of 1. Two guards against that:
+
+1. **Start Dagster with one command**, from the repository root:
+
+   ```bash
+   uv run --locked --env-file .env dagster dev
+   ```
+
+   `--env-file` sets `DAGSTER_HOME` for every process Dagster starts.
+   `dagster dev` also reads `.env` by itself, but only from the folder it is
+   run from, so do not rely on that. If the log says `Using temporary
+   directory ...`, stop Dagster: the run limit is not active.
+2. **The code location checks `DAGSTER_HOME` when it is loaded**
+   (`cityflow.orchestration.instance.check_dagster_home()`). It reads the
+   `run_coordinator` section of `dagster.yaml` and fails unless it is a
+   `QueuedRunCoordinator` with `max_concurrent_runs: 1`. With a wrong value
+   the UI shows a load error and no run can start.
+
+The check sees only the environment of the process that loads the code. It
+does not see which instance the webserver and the daemon use, so it does not
+replace the first guard. It reads the file without building a
+`DagsterInstance`, because the code is loaded in every run worker and an
+instance would open Dagster's SQLite databases each time.
 
 
 ## 8. Run metadata
@@ -247,7 +262,7 @@ Dagster's `materialize(...)` and an explicit partition key.
 | Same month twice | Run, snapshot row counts, unique keys and mart aggregates, run again, compare; `raw_trips` reports `skipped` the second time |
 | Failed run, then retry | Make `gold_marts` fail once, assert the marts hold the previous values, retry, assert the complete result with no duplicate keys |
 | Two-month backfill | Run `2025-01` and `2025-02`; both outputs exist and are separate, and a third published month's objects are byte-identical before and after |
-| Concurrency limit | A copy of `dagster.yaml` is loaded into a real `DagsterInstance`, which must end up with a `QueuedRunCoordinator` limited to 1; the `DAGSTER_HOME` check accepts only `orchestration/` (`test_orchestration_config.py`) |
+| Concurrency limit | A copy of `dagster.yaml` is loaded into a real `DagsterInstance`, which must end up with a `QueuedRunCoordinator` limited to 1; the `DAGSTER_HOME` check accepts only a `dagster.yaml` with that limit and creates no files (`test_orchestration_config.py`) |
 | Metadata | A successful run has `cityflow/month` and `outcome`; a failed run's `Failure` carries `stage` |
 
 The synthetic datasets are kept small (tens of rows, see
