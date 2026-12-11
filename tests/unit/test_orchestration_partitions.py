@@ -1,6 +1,9 @@
 import pytest
 
-from orchestration.partitions import month_from_partition_key, monthly_partitions
+from cityflow.orchestration.partitions import (
+    month_from_partition_key,
+    monthly_partitions,
+)
 
 
 def test_partitions_start_in_january_2025():

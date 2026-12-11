@@ -2,8 +2,11 @@
 
 from dagster import Definitions, EnvVar
 
-from orchestration.assets import medallion_layers, raw_trips
-from orchestration.resources import S3StorageResource
+from cityflow.orchestration.assets import medallion_layers, raw_trips
+from cityflow.orchestration.instance import check_dagster_home
+from cityflow.orchestration.resources import S3StorageResource
+
+check_dagster_home()
 
 defs = Definitions(
     assets=[raw_trips, medallion_layers],

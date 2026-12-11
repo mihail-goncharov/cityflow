@@ -74,6 +74,22 @@ jobs:
           uv run --no-sync pytest -q \
             --cov-report="markdown-append:$GITHUB_STEP_SUMMARY"
 
+      - name: dbt checks (fixture builds and tests)
+        env:
+          POLARS_FORCE_PKG: compat
+        run: bash infra/scripts/check-dbt.sh
+
+      - name: Upload dbt reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: dbt
+          path: |
+            dbt/target/ci/
+            dbt/logs/ci/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload coverage reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v7

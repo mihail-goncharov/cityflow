@@ -1,9 +1,11 @@
 # Orchestration: Dagster pipeline, monthly partitions, reruns and backfills
 
-**Status:** proposed design for EPIC-06. Nothing described here is implemented
-yet: `orchestration/` is empty and Dagster is not a dependency. Sections marked
-**(to verify)** depend on Dagster behaviour that must be confirmed by a small
-spike in the first issue before the code relies on it.
+**Status:** design for EPIC-06; steps 1 and 2 of section 12 are implemented. Dagster
+is a dependency, the instance settings are in `orchestration/dagster.yaml`
+(the `DAGSTER_HOME` folder), and the code location
+`cityflow.orchestration.definitions` loads `raw_trips` and `medallion_layers`. The three
+questions the first issue had to settle are answered in place, marked
+**(verified)**.
 
 Dagster runs the existing stages for one month, or for several selected months,
 and records what happened. It adds no business logic: every asset is a thin
@@ -110,12 +112,15 @@ Alternatives considered and not chosen: incremental marts that replace one
 `source_month` (changes Epic 5's tested design and adds a way to leave a month
 half-replaced) and one table per month (the dashboard would have to union them).
 
-**Open question (to verify):** how Dagster launches an unpartitioned asset
-downstream of a partitioned one in a backfill. If a backfill cannot include
-`gold_marts`, the fallback is two jobs: `month_job` (`raw_trips` and
-`medallion_layers`, partitioned) and `gold_job` (`gold_marts`), and the
-operator runs `gold_job` once after the backfill. The design above holds either
-way; only the number of clicks changes.
+**Backfill with an unpartitioned `gold_marts` (verified):** one asset
+backfill can select all three assets. Spike on Dagster 1.13.31: a backfill
+target built for `raw_trips` and `medallion_layers` (monthly) plus
+`gold_marts` (no partitions) over `2025-01` and `2025-02` contains both months
+for the partitioned assets and `gold_marts` once, as an unpartitioned key. It
+depends on every month by default, so the backfill daemon runs it after the
+selected months. The end-to-end order is checked by the two-month backfill
+test (section 9). The two-job fallback (`month_job`, then `gold_job` once) is
+not needed.
 
 
 ## 5. Reruns: what each stage does when the month is repeated
@@ -160,7 +165,12 @@ cleaned up first, because of how the stages publish:
 - A failed run must never leave a mart with a month's rows only half-loaded.
   dbt builds each table in one statement and the DuckDB file takes one writer
   at a time (section 7), so a failed build leaves the previous table, not a
-  partial one **(to verify with the failure-injection test in section 9)**.
+  partial one **(verified in the adapter, proven by the failure-injection test
+  in section 9)**. dbt-duckdb's `table` materialization builds the new table
+  under a temporary name inside a transaction, renames the old table to a
+  backup and the new one into place, and commits; the backup is dropped only
+  after the commit. A failing `SELECT` stops before the renames, so the
+  previous table is unchanged.
 
 
 ## 7. Concurrency
@@ -180,12 +190,44 @@ is active at a time**.
   the conditional manifest write and fails with `PublicationError`
   ([`ingestion.md`](ingestion.md), section 7).
 
-**Limit of the queue (to verify):** the queue is applied by the Dagster daemon.
-A command that runs a job in the current process, such as
-`dagster asset materialize`, may bypass it. The runbook (section 10) therefore
-tells the operator to launch runs through the UI, or through a CLI path that
-goes through the daemon, and not to start a second run by hand while one is
-active. Test coverage for the limit is described in section 9.
+**Limit of the queue (verified):** the queue is applied by the Dagster daemon
+to runs submitted to the instance. On Dagster 1.13.31:
+
+| Launched by | Goes through the queue |
+|---|---|
+| UI (materialize, backfill, retry) | Yes |
+| `dagster job launch` | Yes (`instance.submit_run`) |
+| `dagster asset materialize` | **No**: runs in the current process (`execute_job`) |
+
+The runbook (section 10) therefore uses the UI or `dagster job launch`, never
+`dagster asset materialize`, for real months.
+
+**The limit depends on `DAGSTER_HOME`.** Dagster reads `dagster.yaml` only from
+the folder named in `DAGSTER_HOME`. With the variable unset, `dagster dev`
+starts a temporary instance (`.tmp_dagster_home_*`) with default settings and
+Dagster's default limit of 10 runs instead of 1. Two guards against that:
+
+1. **Start Dagster with one command**, from the repository root:
+
+   ```bash
+   uv run --locked --env-file .env dagster dev
+   ```
+
+   `--env-file` sets `DAGSTER_HOME` for every process Dagster starts.
+   `dagster dev` also reads `.env` by itself, but only from the folder it is
+   run from, so do not rely on that. If the log says `Using temporary
+   directory ...`, stop Dagster: the run limit is not active.
+2. **The code location checks `DAGSTER_HOME` when it is loaded**
+   (`cityflow.orchestration.instance.check_dagster_home()`). It reads the
+   `run_coordinator` section of `dagster.yaml` and fails unless it is a
+   `QueuedRunCoordinator` with `max_concurrent_runs: 1`. With a wrong value
+   the UI shows a load error and no run can start.
+
+The check sees only the environment of the process that loads the code. It
+does not see which instance the webserver and the daemon use, so it does not
+replace the first guard. It reads the file without building a
+`DagsterInstance`, because the code is loaded in every run worker and an
+instance would open Dagster's SQLite databases each time.
 
 
 ## 8. Run metadata
@@ -220,7 +262,7 @@ Dagster's `materialize(...)` and an explicit partition key.
 | Same month twice | Run, snapshot row counts, unique keys and mart aggregates, run again, compare; `raw_trips` reports `skipped` the second time |
 | Failed run, then retry | Make `gold_marts` fail once, assert the marts hold the previous values, retry, assert the complete result with no duplicate keys |
 | Two-month backfill | Run `2025-01` and `2025-02`; both outputs exist and are separate, and a third published month's objects are byte-identical before and after |
-| Concurrency limit | The configured value is 1 (read from `dagster.yaml`); a queued-coordinator test, if Dagster's test utilities allow it (to verify) |
+| Concurrency limit | A copy of `dagster.yaml` is loaded into a real `DagsterInstance`, which must end up with a `QueuedRunCoordinator` limited to 1; the `DAGSTER_HOME` check accepts only a `dagster.yaml` with that limit and creates no files (`test_orchestration_config.py`) |
 | Metadata | A successful run has `cityflow/month` and `outcome`; a failed run's `Failure` carries `stage` |
 
 The synthetic datasets are kept small (tens of rows, see
@@ -254,7 +296,7 @@ This section is written once the commands exist. It will contain:
 |---|---|---|
 | `S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | environment | Same variables as ingestion; read once by the storage resource |
 | `CITYFLOW_SILVER_ROOT`, `CITYFLOW_DUCKDB_PATH` | environment | Same as dbt ([`gold.md`](gold.md), section 2); the Gold asset sets `CITYFLOW_SILVER_ROOT` to the bucket's Silver prefix |
-| `DAGSTER_HOME` | environment | Folder with `dagster.yaml` and the SQLite run history. Outside Git |
+| `DAGSTER_HOME` | environment (`.env`) | Absolute path to the repository's `orchestration/` folder. `dagster.yaml` there is tracked in Git; the SQLite run history Dagster writes beside it is ignored. The code location refuses to load if the variable is unset, relative, or points at a folder whose `dagster.yaml` lacks the one-run limit (section 7) |
 | `max_concurrent_runs` | `dagster.yaml` | 1 |
 
 The dbt target is `rustfs` for real runs and `dev` (local Silver files) in tests,
@@ -265,8 +307,8 @@ as in [`gold.md`](gold.md).
 
 | Step | Issue | What |
 |---|---|---|
-| 1 | Dagster project setup | dependencies, `orchestration/` package, `dagster.yaml` with SQLite storage and the run limit, `dagster dev` starts. Includes the three spikes marked (to verify) |
-| 2 | Asset definitions | `raw_trips`, `medallion_layers`, storage resource, tests with `moto` |
+| 1 | Dagster project setup (done) | dependencies, `cityflow.orchestration` code location, `orchestration/dagster.yaml` with SQLite storage and the run limit, `DAGSTER_HOME` check, `dagster dev` starts. The three spikes are recorded as (verified) |
+| 2 | Asset definitions (done) | `raw_trips`, `medallion_layers`, storage resource, tests with `moto` |
 | 3 | dbt integration | `gold_marts` through `dagster-dbt`, months from published Silver manifests |
 | 4 | Run metadata | outcome, counts, stage on failure, `cityflow/month` tag |
 | 5 | Reruns and backfills | monthly partitions on the assets, the tests in section 9, runbook (section 10) |

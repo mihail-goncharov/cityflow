@@ -21,8 +21,11 @@ sources:
         config:
           # A source cannot call a project macro, so the path list is built here
           # with a Jinja loop. Only var() and env_var() are available in this file.
+          # The root goes inside a SQL string literal, so each ' in it is doubled
+          # to '' (a folder such as user's-data is valid). The months need no
+          # escaping: check_source_months() allows only YYYY-MM.
           external_location: >-
-            read_parquet([{% for month in var('source_months') %}'{{ env_var('CITYFLOW_SILVER_ROOT').rstrip('/') }}/year={{ month[:4] }}/month={{ month[5:] }}/yellow_tripdata.parquet'{{ ', ' if not loop.last }}{% endfor %}])
+            read_parquet([{% for month in var('source_months') %}'{{ env_var('CITYFLOW_SILVER_ROOT').rstrip('/').replace("'", "''") }}/year={{ month[:4] }}/month={{ month[5:] }}/yellow_tripdata.parquet'{{ ', ' if not loop.last }}{% endfor %}])
         columns:
           - name: source_row_id
             description: Zero-based row position in the Raw file. With source_month, the key of a trip.

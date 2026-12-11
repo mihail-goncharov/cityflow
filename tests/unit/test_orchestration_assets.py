@@ -3,15 +3,15 @@ from pathlib import Path
 import pytest
 from dagster import materialize
 
-from orchestration import assets
-from orchestration.assets import (
+from cityflow.orchestration import assets
+from cityflow.orchestration.assets import (
     BRONZE_KEY,
     QUARANTINE_KEY,
     SILVER_KEY,
     medallion_layers,
     raw_trips,
 )
-from orchestration.resources import S3StorageResource
+from cityflow.orchestration.resources import S3StorageResource
 
 
 @pytest.fixture

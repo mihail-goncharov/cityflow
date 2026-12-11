@@ -1,5 +1,5 @@
+from cityflow.orchestration.resources import S3StorageResource
 from cityflow.storage.s3_adapter import S3StorageAdapter
-from orchestration.resources import S3StorageResource
 
 
 def test_storage_resource_builds_an_adapter_for_its_bucket(monkeypatch):
