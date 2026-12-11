@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from dagster import Definitions
+from dagster import DagsterInstance, Definitions, QueuedRunCoordinator
 
 from cityflow.orchestration.instance import DagsterHomeError, check_dagster_home
 
@@ -43,9 +43,33 @@ def test_our_dagster_yaml_passes_the_check(dagster_home):
     assert check_dagster_home({"DAGSTER_HOME": str(dagster_home)}) == dagster_home
 
 
+def test_check_does_not_create_dagster_databases(dagster_home):
+    check_dagster_home({"DAGSTER_HOME": str(dagster_home)})
+
+    assert [path.name for path in dagster_home.iterdir()] == ["dagster.yaml"]
+
+
+def test_dagster_itself_applies_the_one_run_limit(dagster_home):
+    """The check only reads the YAML; this proves Dagster accepts the file too."""
+    instance = DagsterInstance.from_config(str(dagster_home))
+    try:
+        coordinator = instance.run_coordinator
+        assert isinstance(coordinator, QueuedRunCoordinator)
+        assert coordinator.get_run_queue_config().max_concurrent_runs == 1
+    finally:
+        instance.dispose()
+
+
 def test_relative_path_is_rejected():
     with pytest.raises(DagsterHomeError, match="absolute"):
         check_dagster_home({"DAGSTER_HOME": "orchestration"})
+
+
+def test_invalid_yaml_is_rejected(tmp_path):
+    (tmp_path / "dagster.yaml").write_text("run_coordinator: [")
+
+    with pytest.raises(DagsterHomeError, match="not valid YAML"):
+        check_dagster_home({"DAGSTER_HOME": str(tmp_path)})
 
 
 def test_folder_without_dagster_yaml_is_rejected(tmp_path):
@@ -56,7 +80,9 @@ def test_folder_without_dagster_yaml_is_rejected(tmp_path):
 @pytest.mark.parametrize(
     "config",
     [
-        # Default run coordinator: no queue at all.
+        # Empty file.
+        "",
+        # No run_coordinator section: Dagster's default limit is 10.
         "telemetry:\n  enabled: false\n",
         # Queue, but with the wrong limit.
         (
@@ -66,6 +92,8 @@ def test_folder_without_dagster_yaml_is_rejected(tmp_path):
             "  config:\n"
             "    max_concurrent_runs: 2\n"
         ),
+        # Another coordinator, which has no queue.
+        "run_coordinator:\n  module: dagster\n  class: DefaultRunCoordinator\n",
     ],
 )
 def test_config_without_one_run_limit_is_rejected(tmp_path, config):
