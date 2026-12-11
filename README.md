@@ -492,7 +492,8 @@ credentials and external services are not required.
   duplicates, and the Gitleaks rules.
 
 Tests against a real RustFS are marked `rustfs` and are not part of the
-default run. With RustFS reachable and `.env` filled in, run them explicitly;
+default run; CI runs them against a temporary RustFS started inside the job.
+With RustFS reachable and `.env` filled in, run them explicitly;
 each run works under its own `integration-tests/<random>/` prefix and removes
 it afterwards:
 
@@ -509,13 +510,16 @@ Forgejo CI runs the same tests and displays a per-file coverage table in the
 job summary above the logs (Forgejo 17+ and Runner 13.2+). The table includes
 statements, branches, missing coverage and totals. HTML/XML reports are uploaded
 as the `coverage` artifact, retained for 14 days, including when tests fail.
-Configuration lives in `pyproject.toml` and `.forgejo/workflows/ci-cd.yml`.
+Configuration lives in `pyproject.toml` and `.forgejo/workflows/ci.yaml`.
 
 ## Continuous integration checks
 
-Every pull request to `main` and every push to `main` runs the CI job on the
-self-hosted `cityflow-ci` runner. A failing check fails the job and blocks
-deployment. Besides the code quality checks and tests above, it runs:
+Every pull request to `main` and every push to `main` runs
+[`.forgejo/workflows/ci.yaml`](.forgejo/workflows/ci.yaml) on the self-hosted
+`cityflow-ci` runner. A failing check fails the job and blocks deployment.
+Besides the code quality checks, unit and integration tests above, it runs
+`dbt build` with every dbt test on the Silver fixture, the RustFS tests against
+a temporary RustFS, and:
 
 ### Shell script checks
 
@@ -608,27 +612,25 @@ folders under `CITYFLOW_DATA_DIR`, outside the containers, so rebuilding or
 recreating the containers keeps them. Never run `docker compose down -v` or
 delete `CITYFLOW_DATA_DIR` on a server.
 
-**Continuous deployment.** After CI passes on a push to `main`, the deploy job
-connects to the dev VM over Tailscale SSH, using a deploy key and a verified
-host key stored as Forgejo Actions secrets, fast-forwards the VM's checkout to
-the approved `main` revision and runs `infra/scripts/deploy.sh`, which checks
-the Compose configuration and updates the services (for now only RustFS; see
-[Known limitations](#known-limitations)). The job runs
-only when the repository variable `ENABLE_DEPLOY` is `true`, never for pull
-requests, and never when CI fails. Setup of the runner, secrets and variables
-is in [`docs/ci-cd-setup.md`](docs/ci-cd-setup.md).
+**Continuous deployment.** After CI passes on a push to `main`, `ci.yaml` calls
+[`.forgejo/workflows/deploy.yaml`](.forgejo/workflows/deploy.yaml) with the
+commit it checked. The deploy job connects to the dev VM over Tailscale SSH,
+using a deploy key and a verified host key stored as Forgejo Actions secrets,
+and runs `infra/scripts/deploy.sh` for that commit: it builds the images,
+updates every service with `docker compose up -d --wait`, waits until all are
+healthy, checks that Dagster and Streamlit answer, and checks that the Gold
+file and RustFS data are still there. The job runs only when the repository
+variable `ENABLE_DEPLOY` is `true`, never for pull requests, and never when CI
+fails. Setup of the runner, secrets and variables is in
+[`docs/ci-cd-setup.md`](docs/ci-cd-setup.md).
 
-**Rollback.** On the VM, check out the last good revision and redeploy it;
-data in `CITYFLOW_DATA_DIR` is not touched:
-
-```
-git log --oneline -5
-git switch --detach <last-good-commit>
-docker compose --profile orchestration --profile dashboard up -d --build
-```
-
-Then revert the bad commit on `main` through a pull request, so the next
-deployment does not bring it back.
+**Rollback.** A failed build leaves the running version untouched; if the new
+version does not become healthy, `deploy.sh` redeploys the previous commit by
+itself. The job fails in both cases. To go back from a
+deployment that succeeded, run **Actions > CityFlow deploy > Run workflow**
+with the full hash of the last good commit of `main`, then revert the bad commit on `main`
+through a pull request. Data in `CITYFLOW_DATA_DIR` is never touched. Details
+are in [`docs/deployment.md`](docs/deployment.md), section 7.
 
 ## Troubleshooting
 
@@ -661,9 +663,9 @@ and [`docs/orchestration.md`](docs/orchestration.md) (sections 6 and 10.5).
 - **Total amount charged is not revenue.** It can include negative
   adjustments, and cash tips are not recorded at all, so tip metrics cover
   card trips only.
-- **Automatic deployment updates only RustFS so far.** `deploy.sh` still
-  reconciles just the `rustfs` service; Dagster and the dashboard are updated
-  with the Compose commands in [Deployment](#deployment).
+- **Docker images are built on the VM, not in CI.** The CI runner's job
+  containers have no Docker daemon; the optional "Build Docker images" step in
+  `ci.yaml` builds them once a runner with Docker is available (`CI_DOCKER_BUILD=true`).
 - **Duplicate-looking trips are kept.** TLC data has no trip ID, so two
   identical rows may be two real trips; each row gets its own row ID instead
   of being removed.
@@ -674,8 +676,6 @@ and [`docs/orchestration.md`](docs/orchestration.md) (sections 6 and 10.5).
   data need their own backups and a tested restore.
 - **The bucket and RustFS access keys are created by hand** in the RustFS
   console; nothing creates them automatically.
-- **Tests against a real RustFS run only on demand** (`pytest -m rustfs`); CI
-  uses moto, an in-memory fake S3.
 - **Services listen on `127.0.0.1` without authentication.** Remote access
   goes through SSH or Tailscale only.
 
@@ -724,6 +724,7 @@ Start here:
   and how to run it.
 - [`docs/user-guide.md`](docs/user-guide.md): using the dashboard and reading
   its numbers correctly.
+- [`docs/demo.md`](docs/demo.md): the 10–15 minute project demonstration plan.
 
 Reference and runbooks:
 

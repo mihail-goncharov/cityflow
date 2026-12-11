@@ -21,8 +21,8 @@ flowchart TB
         I1["whole pipeline: fake TLC, moto S3,<br/>real Dagster assets, real dbt + DuckDB"]
         I2["dbt build: 114 data tests + 12 unit tests"]
     end
-    subgraph ONDEMAND["On demand: -m rustfs"]
-        R1["publish to a real RustFS<br/>under a random prefix"]
+    subgraph ONDEMAND["Real RustFS: -m rustfs"]
+        R1["publish to a real RustFS<br/>(temporary one in CI)"]
     end
     STATIC --> UNIT --> INTEG -.-> ONDEMAND
 ```
@@ -111,9 +111,21 @@ the current total is about 98%.
 
 ## 7. Tests in CI
 
-The CI job (see [`deployment.md`](deployment.md)) runs Ruff, mypy and the full
-pytest suite with coverage on every pull request and push to `main`. The
+`.forgejo/workflows/ci.yaml` (see [`deployment.md`](deployment.md)) runs on
+every pull request and push to `main`, each kind of test in its own step so a
+failure shows at once which kind failed:
+
+| Step | Command | Isolation |
+|---|---|---|
+| Lint and format check | `ruff check .`, `ruff format --check .` | — |
+| Type check | `mypy` | — |
+| Unit tests | `pytest tests/unit --cov-fail-under=0` | moto, mock HTTP, `tmp_path` |
+| Integration tests and coverage gate | `pytest tests/integration --cov-append` | moto bucket and DuckDB file per test |
+| dbt build and data tests | `dbt build` on the Silver fixture | fixture, DuckDB and dbt artifacts in a `mktemp -d` folder |
+| RustFS tests | `pytest -m rustfs` | a RustFS binary started in the job on `127.0.0.1`, empty data folder, keys generated for the run, bucket `cityflow-ci` |
+
+The unit test step collects coverage without checking it; the integration
+step appends to it and applies the 80% gate to the combined total. The
 coverage table appears in the job summary, and the HTML and XML reports are
-uploaded as the `coverage` artifact for 14 days. Any failing check fails the
-job and blocks deployment. The `rustfs` tests are not part of CI, because the
-runner's job containers have no access to a RustFS instance.
+uploaded as the `coverage` artifact for 14 days. Any failing step fails the
+job and blocks deployment.

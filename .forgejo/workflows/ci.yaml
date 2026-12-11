@@ -1,0 +1,207 @@
+name: CityFlow CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  ci:
+    runs-on: cityflow-ci
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: https://code.forgejo.org/actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Repository sanity checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f README.md
+          test -d src
+          echo 'Repository structure looks good.'
+
+      - name: Shell script checks (ShellCheck)
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends shellcheck >/dev/null
+          shellcheck --version
+          shellcheck --severity=style infra/scripts/*.sh
+
+      - name: Gitleaks (changed commits)
+        shell: bash
+        env:
+          SCAN_BASE: ${{ forgejo.event.pull_request.base.sha || forgejo.event.before }}
+          SCAN_HEAD: ${{ forgejo.event.pull_request.head.sha || forgejo.sha }}
+        run: |
+          set -euo pipefail
+          bash infra/scripts/install-gitleaks.sh "$RUNNER_TEMP/gitleaks-bin"
+          export PATH="$RUNNER_TEMP/gitleaks-bin:$PATH"
+          printf '%s\n' "$RUNNER_TEMP/gitleaks-bin" >> "$FORGEJO_PATH"
+          bash infra/scripts/scan-secrets.sh changes "$SCAN_BASE" "$SCAN_HEAD"
+
+      - name: Compose configuration check (Docker Compose CLI)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Install CLI tools only in the Debian Bookworm job container.
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates curl >/dev/null
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL --retry 3 https://download.docker.com/linux/debian/gpg \
+            -o /etc/apt/keyrings/docker.asc
+          chmod a+r /etc/apt/keyrings/docker.asc
+          printf '%s\n' \
+            'Types: deb' \
+            'URIs: https://download.docker.com/linux/debian' \
+            'Suites: bookworm' \
+            'Components: stable' \
+            "Architectures: $(dpkg --print-architecture)" \
+            'Signed-By: /etc/apt/keyrings/docker.asc' \
+            > /etc/apt/sources.list.d/docker.sources
+          apt-get update -qq
+          apt-get install -y --no-install-recommends \
+            docker-ce-cli docker-buildx-plugin docker-compose-plugin >/dev/null
+          docker compose version
+          bash infra/scripts/check-compose.sh
+
+      - name: Install uv, Python and dependencies from uv.lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f uv.lock || { echo 'Missing uv.lock: run uv lock and commit it.'; exit 1; }
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          printf '%s\n' "$HOME/.local/bin" >> "$FORGEJO_PATH"
+          uv python install 3.13
+          uv lock --check --python 3.13
+          uv sync --locked --python 3.13 --group ci
+
+      - name: Python dependency audit (pip-audit)
+        shell: bash
+        run: bash infra/scripts/audit-dependencies.sh
+
+      - name: Lint and format check (Ruff)
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run --no-sync ruff check .
+          uv run --no-sync ruff format --check .
+
+      - name: Type check (mypy)
+        shell: bash
+        run: uv run --no-sync mypy
+
+      - name: Unit tests (pytest, coverage)
+        shell: bash
+        env:
+          POLARS_FORCE_PKG: compat
+        run: |
+          set -euo pipefail
+          # Coverage is collected here and checked against the 80% gate after
+          # the integration tests have been added to it.
+          uv run --no-sync pytest tests/unit -q --cov-fail-under=0
+
+      - name: Integration tests (moto S3, Dagster, dbt) and coverage gate
+        shell: bash
+        env:
+          POLARS_FORCE_PKG: compat
+        run: |
+          set -euo pipefail
+          printf '## Coverage\n\n' >> "$FORGEJO_STEP_SUMMARY"
+          uv run --no-sync pytest tests/integration -q --cov-append \
+            --cov-report="markdown-append:$FORGEJO_STEP_SUMMARY"
+
+      - name: dbt build and data tests on the Silver fixture
+        shell: bash
+        env:
+          POLARS_FORCE_PKG: compat
+        run: |
+          set -euo pipefail
+          # Isolated: the fixture, the DuckDB file and dbt's artifacts live in
+          # a temporary folder, never in dbt/.
+          work="$(mktemp -d)"
+          uv run --no-sync python -m cityflow.gold.fixture "$work"
+          CITYFLOW_SILVER_ROOT="$work/silver/nyc_tlc/yellow_taxi" \
+          CITYFLOW_DUCKDB_PATH="$work/cityflow.duckdb" \
+            uv run --no-sync dbt build --project-dir dbt --profiles-dir dbt \
+              --target-path "$work/target" --log-path "$work/logs"
+
+      - name: RustFS integration tests (temporary RustFS in the job)
+        shell: bash
+        env:
+          POLARS_FORCE_PKG: compat
+          RUSTFS_URL: https://dl.rustfs.com/artifacts/rustfs/release/rustfs-linux-x86_64-musl-v1.0.7.zip
+          # Change together with the version in the URL.
+          RUSTFS_SHA256: c90a40ba8cdc1468c71029a4d65fdd13449720183d3a8e00bc61ab09fcd448a5
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64 || { echo "No RustFS binary for $(uname -m)"; exit 1; }
+          # The job container has no Docker, so run the RustFS binary itself,
+          # on localhost, with an empty data folder and throwaway keys.
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/rustfs.zip" "$RUSTFS_URL"
+          echo "$RUSTFS_SHA256  $RUNNER_TEMP/rustfs.zip" | sha256sum --check
+          uv run --no-sync python -m zipfile -e "$RUNNER_TEMP/rustfs.zip" "$RUNNER_TEMP/rustfs-bin"
+          chmod +x "$RUNNER_TEMP/rustfs-bin/rustfs"
+          mkdir -p "$RUNNER_TEMP/rustfs-data"
+
+          access_key="ci-$(uv run --no-sync python -c 'import secrets; print(secrets.token_hex(8))')"
+          secret_key="$(uv run --no-sync python -c 'import secrets; print(secrets.token_hex(24))')"
+          RUSTFS_ACCESS_KEY="$access_key" RUSTFS_SECRET_KEY="$secret_key" \
+          RUSTFS_ADDRESS=127.0.0.1:9000 RUSTFS_CONSOLE_ENABLE=false \
+            "$RUNNER_TEMP/rustfs-bin/rustfs" "$RUNNER_TEMP/rustfs-data" \
+            > "$RUNNER_TEMP/rustfs.log" 2>&1 &
+
+          for _ in $(seq 60); do
+            curl -fsS http://127.0.0.1:9000/health/ready >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:9000/health/ready >/dev/null \
+            || { echo 'RustFS did not become ready:'; cat "$RUNNER_TEMP/rustfs.log"; exit 1; }
+
+          export S3_ENDPOINT_URL=http://127.0.0.1:9000
+          export S3_ACCESS_KEY="$access_key"
+          export S3_SECRET_KEY="$secret_key"
+          export S3_BUCKET=cityflow-ci
+          uv run --no-sync python -c \
+            'import os; from cityflow.storage.s3_adapter import create_s3_client; create_s3_client().create_bucket(Bucket=os.environ["S3_BUCKET"])'
+          uv run --no-sync pytest -m rustfs -q --no-cov
+
+      # Job containers on cityflow-ci have no Docker daemon (docker_host "-"),
+      # so this step runs only once the runner provides one and the repository
+      # variable CI_DOCKER_BUILD is "true". Until then deploy.sh builds the
+      # images on the VM before it replaces any container.
+      - name: Build Docker images
+        if: ${{ vars.CI_DOCKER_BUILD == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --file Dockerfile --tag cityflow-dagster:ci .
+          docker build --file infra/docker/dashboard.Dockerfile --tag cityflow-dashboard:ci .
+
+      - name: Upload coverage reports
+        if: ${{ always() }}
+        uses: https://code.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: coverage
+          path: |
+            coverage.xml
+            htmlcov/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Deploys the exact commit CI just checked, only for a push to main, only
+  # when CI passed, and only when the repository variable ENABLE_DEPLOY is set.
+  deploy:
+    needs: [ci]
+    if: ${{ forgejo.event_name == 'push' && forgejo.ref == 'refs/heads/main' && vars.ENABLE_DEPLOY == 'true' }}
+    uses: ./.forgejo/workflows/deploy.yaml
+    with:
+      ref: ${{ forgejo.sha }}
+    secrets: inherit

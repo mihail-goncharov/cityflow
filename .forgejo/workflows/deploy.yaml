@@ -1,0 +1,96 @@
+name: CityFlow deploy
+
+# Called by ci.yaml after CI passes on a push to main, with the commit CI
+# checked. Can also be started by hand (Actions > CityFlow deploy > Run
+# workflow, on main) to redeploy main or roll back to an earlier commit of
+# main; a commit whose CI did not pass is refused.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Full hash of the commit of main to deploy
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Full commit hash of main (empty = latest main; an older commit = rollback)
+        type: string
+        required: false
+        default: ''
+
+jobs:
+  deploy:
+    if: ${{ forgejo.ref == 'refs/heads/main' && vars.ENABLE_DEPLOY == 'true' }}
+    runs-on: cityflow-ci
+    timeout-minutes: 60
+    env:
+      DEPLOY_REF: ${{ inputs.ref || forgejo.sha }}
+    steps:
+      - name: Check the commit hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only a full commit hash reaches the remote command line.
+          [[ "$DEPLOY_REF" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "Invalid ref '$DEPLOY_REF': give the full hash of a commit of main"; exit 1; }
+
+      # After a push, ci.yaml has already required CI to pass (needs: ci).
+      - name: Require a passed CI run for a manual deployment
+        if: ${{ forgejo.event_name == 'workflow_dispatch' }}
+        shell: bash
+        env:
+          STATUS_URL: ${{ forgejo.server_url }}/api/v1/repos/${{ forgejo.repository }}/commits/${{ inputs.ref || forgejo.sha }}/status
+          API_TOKEN: ${{ forgejo.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -H "Authorization: token $API_TOKEN" \
+            -o "$RUNNER_TEMP/status.json" "$STATUS_URL"
+          # The ci job of ci.yaml, or of ci-cd.yml for older commits.
+          node -e '
+            const fs = require("fs");
+            const { statuses } = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const ci = (statuses || []).filter(
+              (s) => /^CityFlow CI(\/CD)? \/ ci \(push\)$/.test(s.context));
+            const passed = ci.length > 0 && ci.every((s) => s.status === "success");
+            console.log(passed ? "CI passed for this commit."
+              : "CI did not pass on main for this commit; refusing to deploy it.");
+            process.exit(passed ? 0 : 1);
+          ' "$RUNNER_TEMP/status.json"
+
+      - name: Deploy to CityFlow VM 110 over Tailscale SSH
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_HOST"
+          test -n "$DEPLOY_SSH_PRIVATE_KEY"
+          test -n "$DEPLOY_KNOWN_HOSTS"
+          apt-get update -qq
+          apt-get install -y --no-install-recommends openssh-client >/dev/null
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519_deploy"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519_deploy" "$HOME/.ssh/known_hosts"
+
+          # Run deploy.sh as it is on the latest main, so a rollback to an
+          # older commit still uses the current deployment and health checks.
+          # It is saved to a file first: piped into bash, a command that reads
+          # its input would swallow the rest of the script.
+          remote="set -e; cd /home/alex/projects/cityflow
+          git fetch --prune origin main
+          script=\$(mktemp)
+          trap 'rm -f \"\$script\"' EXIT
+          git show origin/main:infra/scripts/deploy.sh > \"\$script\"
+          bash \"\$script\" $DEPLOY_REF"
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            -i "$HOME/.ssh/id_ed25519_deploy" \
+            "alex@$DEPLOY_HOST" "$remote"
+
+          printf '## Deployment\n\nDeployed `%s` to the CityFlow VM.\n' \
+            "$DEPLOY_REF" >> "$FORGEJO_STEP_SUMMARY"

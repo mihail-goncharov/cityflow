@@ -41,13 +41,26 @@ Do not install a runner on the Forgejo server or Proxmox host.
 
 ## First run (CI only)
 
-The workflow file is `.forgejo/workflows/ci-cd.yml`.
-On a Pull Request to `main` or a push to `main`, it executes repository sanity
-checks, ShellCheck, Gitleaks and Docker Compose configuration validation.
-Python quality gates become mandatory once `pyproject.toml` is present (with
-Ruff, mypy, pip-audit, pytest and pytest-cov declared as project development
-dependencies).
-A missing `uv.lock` fails CI.
+The CI workflow is `.forgejo/workflows/ci.yaml`; deployment is
+`.forgejo/workflows/deploy.yaml`, which `ci.yaml` calls after CI passes on a
+push to `main` (see "Enable deployment later").
+On a Pull Request to `main` or a push to `main`, the `ci` job runs, in order:
+repository sanity checks, ShellCheck, Gitleaks, the Docker Compose
+configuration check, uv and the locked dependencies, pip-audit, Ruff lint and
+format check, mypy, unit tests, integration tests with the coverage gate,
+`dbt build` with every dbt test on the Silver fixture, and the RustFS tests
+against a temporary RustFS started inside the job. A missing `uv.lock` fails CI.
+
+**RustFS tests.** The job container has no Docker, so the step downloads the
+official RustFS Linux binary (a pinned version, checked by SHA-256), starts it on `127.0.0.1:9000` with an empty data
+folder and keys generated for that run, creates a `cityflow-ci` bucket and
+runs `pytest -m rustfs`. Nothing outside the job container is touched.
+
+**Docker images.** The "Build Docker images" step builds both images. Job
+containers here have no Docker daemon (`docker_host: "-"` above), so the step
+runs only when the repository variable `CI_DOCKER_BUILD` is `true` on a runner
+that provides one. Otherwise the images are built on VM 110 by `deploy.sh`,
+before any running container is replaced.
 
 Before installing dependencies, CI runs `uv lock --check` to verify that
 `uv.lock` matches `pyproject.toml`. Installation uses `uv sync --locked`, and
@@ -299,10 +312,22 @@ exclude whole configuration files or baseline all existing findings.
    can `git fetch` with its own SSH key and run `docker compose`.
 8. Test a reviewed PR to `main` and confirm deploy logs in Actions.
 
-The deployment uses `git merge --ff-only` on VM 110 and reconciles RustFS using
-`docker compose up -d --no-deps rustfs`. Existing data remains mounted via
-`CITYFLOW_DATA_DIR` outside the repository. This is a homelab pattern, not
-HA, and it must be combined with backups and tested restore.
+The deploy job connects to VM 110, fetches `main` and runs `deploy.sh` from
+the latest `main` with the commit CI checked. `deploy.sh` refuses any commit
+that is not on `origin/main`, checks out that exact commit, builds the images,
+runs `docker compose --profile orchestration --profile dashboard up -d --wait`
+so every service must become healthy, after waiting for active Dagster runs to
+finish, and checks Dagster (`/server_info`) and
+Streamlit (`/_stcore/health`) from inside their containers. A failed build
+leaves the running services untouched; if the new version does not become
+healthy, it redeploys the commit that ran before. Both fail the job. It also checks that
+the Gold file and the RustFS data folder are still there afterwards. Existing
+data remains mounted via `CITYFLOW_DATA_DIR` outside the repository.
+
+To redeploy or roll back by hand, run **Actions > CityFlow deploy > Run
+workflow** on `main` with the full hash of a commit of `main` (empty = latest
+`main`). A commit whose CI did not pass on `main` is refused. This is a homelab
+pattern, not HA, and it must be combined with backups and tested restore.
 
 Security: workflow authors can execute code. A runner with access to the Docker
 socket or privileged containers is effectively root on its host; isolate it.

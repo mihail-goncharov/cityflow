@@ -23,39 +23,56 @@ flowchart TB
     DEV["Developer"] -->|push branch| PR["Pull request to main"]
     PR --> CI
 
-    subgraph CI["CI job on cityflow-ci (.forgejo/workflows)"]
+    subgraph CI["ci.yaml: job ci on cityflow-ci"]
         direction TB
-        C1["checkout"] --> C2["ShellCheck"] --> C3["Gitleaks<br/>(changed commits)"]
-        C3 --> C4["Compose config check"] --> C5["uv lock --check<br/>uv sync --locked"]
-        C5 --> C6["pip-audit"] --> C7["Ruff, mypy"]
-        C7 --> C8["pytest: unit + integration<br/>(moto S3, real dbt build)<br/>coverage ≥ 80%"]
-        C8 --> C9["upload coverage report"]
+        C1["checkout"] --> C2["ShellCheck, Gitleaks,<br/>Compose config check"]
+        C2 --> C3["uv, Python 3.13,<br/>uv sync --locked"] --> C4["pip-audit"]
+        C4 --> C5["Ruff lint + format,<br/>mypy"] --> C6["unit tests<br/>(coverage)"]
+        C6 --> C7["integration tests<br/>(moto S3, Dagster, dbt)<br/>coverage ≥ 80%"]
+        C7 --> C8["dbt build + tests<br/>on the fixture"] --> C9["RustFS tests against<br/>a temporary RustFS"]
     end
 
     CI -->|any check fails| FAIL["PR blocked,<br/>no deploy"]
     CI -->|green| REVIEW["Mentor review<br/>and merge"]
-    REVIEW -->|push to main| CI2["CI runs again on main"]
+    REVIEW -->|push to main| CI2["ci.yaml runs again on main"]
     CI2 -->|"green, and<br/>ENABLE_DEPLOY = true"| DEPLOY
 
-    subgraph DEPLOY["deploy job"]
+    subgraph DEPLOY["deploy.yaml (called with the checked commit)"]
         direction TB
-        D1["load SSH key and known_hosts<br/>from Forgejo secrets"] --> D2["SSH over Tailscale<br/>to the CityFlow VM"]
-        D2 --> D3["git fetch, merge --ff-only<br/>origin/main"] --> D4["infra/scripts/deploy.sh:<br/>compose config, compose up"]
+        D1["SSH key and known_hosts<br/>from Forgejo secrets"] --> D2["SSH over Tailscale<br/>to the CityFlow VM"]
+        D2 --> D3["deploy.sh: commit must be<br/>on origin/main; build its images"]
+        D3 --> D6["wait for active<br/>Dagster runs"]
+        D6 --> D4["compose up -d --wait<br/>(healthy)"]
+        D4 --> D5["Dagster /server_info,<br/>Streamlit /_stcore/health,<br/>data still there"]
     end
 
-    DEPLOY --> VERIFY["docker compose ps:<br/>services healthy"]
+    D3 -->|build fails| STOP["job fails, services<br/>untouched"]
+    D6 -->|still active after 10 min| STOP
+    D4 -->|not healthy| ROLLBACK["redeploy the previous<br/>commit, job fails"]
+    D5 -->|no answer| ROLLBACK
+    D5 -->|ok| DONE["deployed"]
 ```
 
+- **Two workflows.** `ci.yaml` runs the checks; `deploy.yaml` deploys. `ci.yaml`
+  calls `deploy.yaml` as a reusable workflow (`uses:` with `secrets: inherit`),
+  and `deploy.yaml` can also be started by hand for a redeploy or rollback.
 - **Triggers.** Every pull request to `main` and every push to `main`.
 - **Deploy only after green CI.** The deploy job `needs` the CI job, runs only
   for a push to `main` (never for a pull request) and only when the repository
-  variable `ENABLE_DEPLOY` is `true`.
-- **The approved revision.** The VM fast-forwards to `origin/main`; a
-  non-fast-forward (a rewritten `main`) fails instead of deploying something
-  unexpected.
+  variable `ENABLE_DEPLOY` is `true`. A deployment started by hand asks Forgejo
+  for the commit's CI result first and refuses a commit whose CI did not pass.
+- **The approved revision.** CI passes the exact commit it checked
+  (`forgejo.sha`); `deploy.sh` refuses any commit that is not on `origin/main`
+  and deploys that commit, not whatever `main` points to a minute later.
 - **A failing check fails the job.** Every step runs with
-  `set -euo pipefail`, and Ruff, mypy, pytest, the coverage gate, Gitleaks,
+  `set -euo pipefail`, and Ruff, mypy, pytest, the coverage gate, dbt, Gitleaks,
   pip-audit, ShellCheck and the Compose check all exit non-zero on a problem.
+- **Docker images.** Job containers on `cityflow-ci` have no Docker daemon, so
+  `deploy.sh` builds the images on the VM before replacing any container. The
+  "Build Docker images" step in `ci.yaml` builds them in CI when the variable
+  `CI_DOCKER_BUILD` is `true` on a runner that has Docker.
+- **One deployment at a time.** `deploy.sh` holds a lock on the VM; a second
+  deployment fails at once instead of mixing with the first.
 
 ## 3. Secrets and access
 
@@ -90,19 +107,38 @@ up instead.
 
 ## 5. Deploying by hand
 
-On the VM, from the project folder, with `.env` in place:
+The easiest way is **Actions > CityFlow deploy > Run workflow** in Forgejo,
+on the `main` branch, with an empty `ref` (latest `main`) or the full hash of a
+commit of `main`. It refuses a commit whose CI did not pass on `main`, then runs
+the same `deploy.sh` as the automatic deployment.
+
+Without Forgejo, directly on the VM (this skips the CI check), from the project folder, with `.env` in place:
 
 ```bash
 git fetch --prune origin main
-git switch main
-git merge --ff-only origin/main
-docker compose config --quiet
-docker compose --profile orchestration --profile dashboard up -d --build
+bash infra/scripts/deploy.sh            # latest origin/main
+bash infra/scripts/deploy.sh <commit>   # a given commit of main
 ```
 
-`--build` rebuilds the Dagster and dashboard images from the checked-out
-revision; Compose recreates only the containers whose image or configuration
-changed.
+`deploy.sh` does, in order:
+
+1. refuses a commit that is not on `origin/main`, or a VM without `.env`;
+2. records the running commit and whether the Gold file and RustFS data exist;
+3. checks out the commit (detached), validates the Compose configuration and
+   builds the Dagster and dashboard images;
+4. waits up to 10 minutes for active Dagster runs, because replacing the daemon
+   container would stop them;
+5. `docker compose --profile orchestration --profile dashboard up -d --wait`:
+   Compose recreates only changed containers and waits up to 5 minutes until
+   every service reports `healthy`;
+6. asks Dagster (`/server_info`) and Streamlit (`/_stcore/health`) for their
+   health from inside their containers, and checks that the Dagster code loads
+   (`/server_info` answers even when it does not);
+7. checks that the Gold file and RustFS data are still there.
+
+Any failure fails the job. In steps 1 to 4 the running services have not been
+touched. If step 5 or 6 fails, `deploy.sh` redeploys the commit recorded in
+step 2. Step 7 only reports: lost data must be looked at by a person.
 
 ## 6. Verifying a deployment
 
@@ -126,32 +162,36 @@ deployment, which confirms that the data survived it.
 
 ## 7. Rollback
 
-A rollback redeploys an earlier revision; it never touches the data folders.
+A rollback redeploys an earlier commit of `main`; it never touches the data
+folders.
 
-1. Find the last good revision on the VM: `git log --oneline -10`.
-2. Check it out and redeploy it:
+**Automatic.** When the new version does not become healthy, `deploy.sh`
+redeploys the commit that was running before and the job fails. A failed build
+changes no running service, so there is nothing to roll back.
+Nothing has to be done on the VM; fix `main` and push again.
 
-   ```bash
-   git switch --detach <last-good-commit>
-   docker compose --profile orchestration --profile dashboard up -d --build
-   ```
+**Manual**, when a deployment succeeded but the new version is wrong:
 
+1. Find the last good commit: the previous successful run of **CityFlow
+   deploy** in Forgejo Actions shows it, or `git log --oneline -10 origin/main`.
+2. Run **Actions > CityFlow deploy > Run workflow** with its full hash as `ref`.
+   Without Forgejo, on the VM: `bash infra/scripts/deploy.sh <last-good-commit>`.
 3. Verify it as in section 6.
 4. Fix `main` through a pull request that reverts the bad commit
    (`git revert <bad-commit>`), so the next deployment does not bring it back.
-   The next successful deployment switches the VM back to `main`.
 
 If a release changed the Gold tables (new dbt models or columns), rebuild Gold
 after the rollback by materializing `gold_marts` in Dagster, so the dashboard
 reads tables that match its code.
 
-## 8. Current state and planned changes
+## 8. Limitations and next steps
 
-- `deploy.sh` currently reconciles only the `rustfs` service; Dagster and the
-  dashboard are updated with the Compose command in section 5.
-- Planned (Epic 8, Task 8.5): split the workflow into `ci.yaml` and
-  `deploy.yaml`, deploy every service, and check the health of Streamlit and
-  Dagster automatically after each deployment.
+- Images are built on the VM, not in CI, until the runner provides Docker
+  (then set `CI_DOCKER_BUILD=true`). A broken Dockerfile is therefore found at
+  deployment time; the deployment then fails and the old version keeps running.
+- A Dagster run stuck in "Started" blocks deployments: cancel it in the UI.
+- `deploy.sh` stays on a detached commit, so `git status` on the VM shows
+  `HEAD detached at <commit>`. That is expected: it is the deployed version.
 - Hardening for later: a least-privilege deploy account with a forced command,
-  pinned image digests, and scheduled backups of `CITYFLOW_DATA_DIR` with a
-  tested restore.
+  pinned image digests, image vulnerability scanning, and scheduled backups of
+  `CITYFLOW_DATA_DIR` with a tested restore.
